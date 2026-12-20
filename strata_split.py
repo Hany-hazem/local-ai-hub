@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs Strata's server with one engine per GPU whose context sizes differ (e.g. 512K on the big card, 192K on the small one).
+"""Runs Strata's server with one engine per GPU whose context sizes differ (e.g. 400K on the big card, 128K on the small one).
 
 Strata's own replica router assumes equal contexts: it limits every request to the smallest one. Here a request only goes to an
 engine it fits, so a long chat always lands on the big card. Same arguments as `python -m serve.server`; run it from Strata's

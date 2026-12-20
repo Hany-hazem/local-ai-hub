@@ -354,14 +354,14 @@
       <div class="presets" role="group" aria-label="Agentic presets">
         <button type="button" class="preset" data-ctx="1048576" data-pslots="1" aria-pressed="false"><strong>Big context</strong>
           <span class="sub">1M tokens, 1 slot, 3060 helper. ~24 GB RAM; prompts ~3,500 tok/s, answers ~100 tok/s.</span></button>
-        <button type="button" class="preset" data-ctx="524288" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
-          <span class="sub">5 slots: 3 of 512K on the 4070 Ti, 2 of 192K on the 3060. ~40 GB RAM; ~150 tok/s in total with five at once.</span></button>
+        <button type="button" class="preset" data-ctx="409600" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
+          <span class="sub">5 slots: 3 of 400K on the 4070 Ti, 2 of 128K on the 3060. ~36 GB RAM; ~150 tok/s in total with five at once.</span></button>
       </div>
       <p class="sub custom-label">Or set your own:</p>
       <div class="setting"><label for="ctx">Context</label>
         <input type="range" id="ctx" min="0" max="6" step="1" value="6" aria-describedby="fit">
         <output id="ctx-out" for="ctx"></output></div>
-      <div class="ticks" aria-hidden="true"><span>64K</span><span>128K</span><span>256K</span><span>384K</span><span>512K</span><span>768K</span><span>1M</span></div>
+      <div class="ticks" aria-hidden="true"><span>64K</span><span>128K</span><span>256K</span><span>400K</span><span>512K</span><span>768K</span><span>1M</span></div>
       <div class="setting"><label id="slots-label">Slots</label>
         <div class="seg" role="group" aria-labelledby="slots-label"><button type="button" data-slots="1">1</button><button type="button" data-slots="2">2</button><button type="button" data-slots="3">3</button><button type="button" data-slots="4">4</button><button type="button" data-slots="5">5</button><button type="button" data-slots="6">6</button></div>
         <span class="sub">requests at the same time; each slot has the full context</span></div>

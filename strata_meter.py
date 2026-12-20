@@ -71,7 +71,7 @@ MODE, AGENTIC_CONFIG, AEGIS_CONFIG = STATE / "mode.json", STATE / "strata-agenti
 # starved the expert cache (slot sessions evict it) and halved throughput; the engine caps fused batching at 8 anyway.
 AEGIS_CTX, AEGIS_SLOTS = 16384, 8
 AEGIS_JUDGE_CTX, AEGIS_JUDGE_SLOTS, AEGIS_JUDGE_KV = 49152, 8, "-ctk q4_0 -ctv q4_0"
-CONTEXTS = [65536, 131072, 262144, 393216, 524288, 786432, 1048576]   # Qwen4-35B-A3B is natively 1,048,576 tokens
+CONTEXTS = [65536, 131072, 262144, 409600, 524288, 786432, 1048576]   # Qwen4-35B-A3B is natively 1,048,576 tokens
 KV_BYTES_PER_TOKEN = 5_760   # q4_0 K/V of Qwen4's 10 attention layers (int8 takes 10,560, k8v4 8,160); Strata pins it for every slot plus one main session
 DEFAULT_MODE = {"mode": "aegis", "agentic": {"ctx": 1048576, "slots": 1}}
 PAGE = Path(__file__).with_name("meter.html")
@@ -316,8 +316,8 @@ HELPER_ENV = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "0,1"} 
 
 
 # From this many slots on, each GPU answers requests of its own (strata_split.py) instead of the 3060 only helping: one copy of the
-# experts in RAM, 2 slots of 192K on the 3060 (subagents), the rest at full context on the 4070 Ti. Longer prompts always go to the 4070 Ti.
-SPLIT_FROM, SMALL_SLOTS, SMALL_CTX = 4, 2, 196608
+# experts in RAM, 2 slots of 128K on the 3060 (subagents), the rest at full context on the 4070 Ti. Longer prompts always go to the 4070 Ti.
+SPLIT_FROM, SMALL_SLOTS, SMALL_CTX = 4, 2, 131072
 
 
 def split_slots(ctx: int, slots: int) -> bool:

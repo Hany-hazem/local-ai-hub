@@ -124,12 +124,12 @@ def test_agentic_settings_and_config(tmp_path, monkeypatch):
     assert c["args"][:6] == ["--kv", "q4_0", "--max-context", "524288", "--conversation-cache-mib", "4096"] and c["args_written"][1] == "524288"
     assert c["log"] == "/x/agentic-512k.engine.log" and c["gpu"] == 0   # one card for Strata: no layer split
     assert c["args_written"][-len(m.HELPER_ARGS):] == m.HELPER_ARGS and c["env"]["CUDA_VISIBLE_DEVICES"] == "0,1"   # the 3060 as helper cache
-    m.write_agentic_config(524288, 5)  # 5 slots in total: 3 on the 4070 Ti, 2 smaller ones on the 3060
+    m.write_agentic_config(409600, 5)  # 5 slots in total: 3 on the 4070 Ti, 2 smaller ones on the 3060
     c = json.loads((tmp_path / "agentic.json").read_text())
     assert [x["gpus"] for x in c["replicas"]] == [[0], [1]] and c["replica_shared_arena"] and "CUDA_VISIBLE_DEVICES" not in c["env"]
-    assert c["replicas"][0]["args"] == ["--batch", "3"] and c["replicas"][1]["args"] == ["--batch", "2", "--max-context", "196608"]
+    assert c["replicas"][0]["args"] == ["--batch", "3"] and c["replicas"][1]["args"] == ["--batch", "2", "--max-context", "131072"]
     assert "--expert-cache-device1" not in c["args"] and "--resident-experts" not in c["args"]
-    assert m.context_bytes(524288, 5) == 5760 * (4 * 524288 + 3 * 196608) and m.context_bytes(524288, 2) == 5760 * 3 * 524288
+    assert m.context_bytes(409600, 5) == 5760 * (4 * 409600 + 3 * 131072) and m.context_bytes(524288, 2) == 5760 * 3 * 524288
     assert json.loads(base.read_text())["args"] == ["--kv", "int8", "--max-context", "262144"]  # the AEGIS config is never changed
 
 
@@ -267,7 +267,7 @@ def test_hub_scan_add_model_and_layouts(tmp_path, monkeypatch):
                      ({"name": "x", "path": str(drive / "Foo-7B-Q4.gguf"), "kind": "magic"}, "kind")):
         with pytest.raises(ValueError, match=why):
             hub.parse_new_model(lib, bad)
-    assert [x["id"] for x in hub.layouts()] == ["aegis", "agentic-5x512k", "agentic-1m"]
+    assert [x["id"] for x in hub.layouts()] == ["aegis", "agentic-5", "agentic-1m"]
     g = {"cards": {}, "apps": {}}
     lay = hub.snapshot_layout(lib, g, "Mine", "test", {"mode": "agentic", "agentic": {"ctx": 524288, "slots": 2}})
     assert lay["id"] == "mine" and lay["strata"]["agentic"]["slots"] == 2 and lay["models"]["judge1"] is None
