@@ -551,7 +551,7 @@ def layouts() -> list[dict]:
              "description": "Both judges plus Strata on the 4070 Ti: 16K context, 8 slots, for many browsers.",
              "strata": {"mode": "aegis"}, "models": {"strata": "4070", "judge1": dev("judge1", "3060"), "judge2": dev("judge2", "3060")}},
             {"id": "agentic-5", "name": "Agentic: five agents", "builtin": True,
-             "description": "No judges. Strata with 5 slots: 3 of 400K on the 4070 Ti, 2 of 128K on the 3060.",
+             "description": "No judges. Strata with 5 slots: 3 of 400K on the 4070 Ti, 2 of 256K on the 3060.",
              "strata": {"mode": "agentic", "agentic": {"ctx": 409600, "slots": 5}}, "models": {"strata": "4070", "judge1": None, "judge2": None}},
             {"id": "agentic-1m", "name": "Agentic: big context", "builtin": True,
              "description": "No judges. Strata 1M x 1 slot with the 3060 as helper.",

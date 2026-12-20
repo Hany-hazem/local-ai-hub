@@ -316,8 +316,8 @@ HELPER_ENV = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "0,1"} 
 
 
 # From this many slots on, each GPU answers requests of its own (strata_split.py) instead of the 3060 only helping: one copy of the
-# experts in RAM, 2 slots of 128K on the 3060 (subagents), the rest at full context on the 4070 Ti. Longer prompts always go to the 4070 Ti.
-SPLIT_FROM, SMALL_SLOTS, SMALL_CTX = 4, 2, 131072
+# experts in RAM, 2 slots of 256K on the 3060 (subagents), the rest at full context on the 4070 Ti. Longer prompts always go to the 4070 Ti.
+SPLIT_FROM, SMALL_SLOTS, SMALL_CTX = 4, 2, 262144
 
 
 def split_slots(ctx: int, slots: int) -> bool:

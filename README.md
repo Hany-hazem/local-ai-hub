@@ -99,17 +99,17 @@ These are the ports a new install starts with. Add, rename or rewire them in the
 |---|---|---|
 | AEGIS | 16K context × 8 slots, for many small requests | Runs the two judge models |
 | Agentic, 1 to 3 slots | 64K to 1M context per slot | Holds extra experts for Strata |
-| Agentic, 4 to 6 slots | All but 2 slots at 64K to 1M context, on the big GPU | Runs its own 2 slots of 128K |
+| Agentic, 4 to 6 slots | All but 2 slots at 64K to 1M context, on the big GPU | Runs its own 2 slots of 256K |
 
-Agentic presets are five agents (3 × 400K + 2 × 128K) and one slot of 1M.
+Agentic presets are five agents (3 × 400K + 2 × 256K) and one slot of 1M.
 
-From 4 slots on, each GPU runs a Strata engine of its own and both share one copy of the experts in RAM. `strata_split.py` starts them and sends each request to a GPU it fits: prompts over about 114K tokens always go to the big one. It wraps Strata's own router from outside, so updating Strata does not undo it. The sizes are `SPLIT_FROM`, `SMALL_SLOTS` and `SMALL_CTX` in `strata_meter.py`.
+From 4 slots on, each GPU runs a Strata engine of its own and both share one copy of the experts in RAM. `strata_split.py` starts them and sends each request to a GPU it fits: prompts over about 245K tokens always go to the big one. It wraps Strata's own router from outside, so updating Strata does not undo it. The sizes are `SPLIT_FROM`, `SMALL_SLOTS` and `SMALL_CTX` in `strata_meter.py`.
 
 What we learned about memory with 512K × 5 (measured December 2026, engine 0.1.83):
 
-- **Each Strata engine reserves one context more than its slots.** With `--kv q4_0` a 400K context takes 2.20 GiB and a 128K one 0.70 GiB, so 3 + 2 slots take 4 × 2.20 + 3 × 0.70 = 10.9 GiB of RAM.
+- **Each Strata engine reserves one context more than its slots.** With `--kv q4_0` a 400K context takes 2.20 GiB and a 256K one 1.41 GiB, so 3 + 2 slots take 4 × 2.20 + 3 × 1.41 = 13.0 GiB of RAM.
 - **Leave RAM for the model file.** The larger `k8v4` format (23.9 GiB) worked at first, then fell to about 20 tok/s: Linux had no room left to cache the 19.6 GB model file, so Strata kept re-reading it from disk.
-- **A second GPU as Strata's helper saves RAM, not time.** Measured with five clients at 512K: 4070 + 3060 helper 100 tok/s with 22 GB of RAM left; 4070 alone 123 tok/s with 9 GB left; one engine per GPU 152 tok/s, but with 512K on both cards under 3 GB was left. Smaller contexts fix that: 3 × 400K + 2 × 128K left at least 7.5 GB in a short test.
+- **A second GPU as Strata's helper saves RAM, not time.** Measured with five clients at 512K: 4070 + 3060 helper 100 tok/s with 22 GB of RAM left; 4070 alone 123 tok/s with 9 GB left; one engine per GPU 152 tok/s, but with 512K on both cards under 3 GB was left. Smaller contexts fix that: 3 × 400K + 2 × 256K left at least 6.6 GB in a short test.
 - **The small card only helps if your prompts fit it.** Pick `SMALL_CTX` from your agents' real prompt sizes: once they grew past about 114K tokens, all the work went to the big card and the 3060 sat mostly idle.
 - **Keep about 2 GB of VRAM in reserve** (`--vram-reserve-mib 2048` in the run config). With 1 GB, the 4070 fell to 4 MiB free under load.
 - **Idle chats are capped at 4 GiB** of RAM. Strata's own default let them reach 10.6 GiB.
@@ -151,3 +151,7 @@ Changes to `meter.html` show up on reload. Python changes need `systemctl --user
 - **GPUs:** the names `4070` and `3060` are used throughout the code and dashboard. With other cards, change `DEFAULT` in `hub.py` (names and UUIDs from `nvidia-smi -L`) and search for those two names in `hub.py`, `strata_meter.py` and `meter.html`.
 - **Models:** the starting library lists models by file path. Edit `~/.config/ai-hub/models.json`, or remove them and use **Scan folders** in the Models tab.
 - **Services:** models marked `systemd` need their own user services, which are not in this repo.
+
+## License
+
+[MIT](LICENSE). Strata, llama.cpp and the models have their own licenses.
