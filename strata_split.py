@@ -8,6 +8,7 @@ import os
 import sys
 import types
 
+STICKY = 32768  # a card that holds this many more tokens of the chat than the others keeps it, even with no slot free: waiting beats re-reading
 ANSWER_ROOM = 16384  # shortcut: tokens kept free for an answer when choosing a card; a longer answer on the small card stops at its limit
 
 
@@ -26,6 +27,10 @@ def install(R, slack: int) -> None:
         need = len(ids) + slack + min(getattr(self.tl, "max_new", 0), ANSWER_ROOM)
         big = max(e.known_ctx for e in self.engines)
         fit = [e if e.known_ctx >= need or e.known_ctx == big else Masked() for e in self.engines]
+        held = [h if e.alive() else 0 for h, e in zip(self.router.matched(ids), fit)]
+        home = held.index(max(held))
+        if held[home] - max(h for k, h in enumerate(held) if k != home) >= STICKY:
+            fit = [e if k == home else Masked() for k, e in enumerate(fit)]
         view = types.SimpleNamespace(**{**self.__dict__, "engines": fit, "heal": lambda: None})  # lists and lock are shared
         k = plain_route(view, ids)
         if any(not e.alive() for e in self.engines):

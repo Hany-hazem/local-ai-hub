@@ -103,7 +103,7 @@ These are the ports a new install starts with. Add, rename or rewire them in the
 
 Agentic presets are five agents (3 × 400K + 2 × 256K) and one slot of 1M.
 
-From 4 slots on, each GPU runs a Strata engine of its own and both share one copy of the experts in RAM. `strata_split.py` starts them and sends each request to a GPU it fits: prompts over about 245K tokens always go to the big one. It wraps Strata's own router from outside, so updating Strata does not undo it. The sizes are `SPLIT_FROM`, `SMALL_SLOTS` and `SMALL_CTX` in `strata_meter.py`.
+From 4 slots on, each GPU runs a Strata engine of its own and both share one copy of the experts in RAM. `strata_split.py` starts them and sends each request to a GPU it fits: prompts over about 245K tokens always go to the big one. A long chat waits for the GPU that already holds it, because re-reading it on the other one takes minutes. It wraps Strata's own router from outside, so updating Strata does not undo it. The sizes are `SPLIT_FROM`, `SMALL_SLOTS` and `SMALL_CTX` in `strata_meter.py`.
 
 What we learned about memory with 512K × 5 (measured December 2026, engine 0.1.83):
 

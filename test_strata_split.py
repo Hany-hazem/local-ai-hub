@@ -40,6 +40,15 @@ r.inflight[:] = [3, 0]
 assert list(r.generate(short, 500_000, {}, None)) == [1]  # an unlimited answer is cut to the small card's own room
 assert small.got == [(5_000, 192_000 - CTX_SLACK - 5_000)] and r.inflight == [3, 0]
 
+chat = list(range(1_000_000, 1_100_000))                  # a 100K chat the big card holds waits for it, though the small card is free
+r.router.note(0, chat)
+r.inflight[:] = [3, 0]
+assert r.route(chat + [1, 2, 3]) == 0
+assert r.route(list(range(2_000_000, 2_100_000))) == 1   # a new chat of that size still takes the free card
+big.up = False
+assert r.route(chat) == 1                                # and the chat moves when its card is down
+big.up = True
+
 r.inflight[:] = [0, 0]
 small.up = False
 assert r.route(short) == 0 and r.max_context == 512_000
