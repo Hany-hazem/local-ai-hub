@@ -373,7 +373,7 @@ def write_agentic_config(ctx: int, slots: int = 1) -> None:
     if split:
         c["env"] = {**(c.get("env") or {}), "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
         c["gpu"], c["replica_shared_arena"] = [0, 1], True
-        c["replicas"] = [{"gpus": [0], "args": ["--batch", str(slots - SMALL_SLOTS)]},
+        c["replicas"] = [{"gpus": [0], "args": ["--batch", str(slots - SMALL_SLOTS), "--conversation-cache-mib", "4096"]},  # 2048 held one long chat: ~119 GB/h of SSD writes
                          {"gpus": [1], "args": ["--batch", str(SMALL_SLOTS), "--max-context", str(SMALL_CTX)]}]
     else:
         c["env"] = {**(c.get("env") or {}), **HELPER_ENV}
