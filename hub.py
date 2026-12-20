@@ -157,11 +157,13 @@ def _tree(pid: int) -> list[int]:
     return []
 
 
+def listeners() -> dict[int, int]:
+    """Port -> pid for every listening port. One call reads every process on the PC (~25 ms of CPU): call it once, not per port."""
+    return {c.laddr.port: c.pid for c in psutil.net_connections("tcp") if c.status == psutil.CONN_LISTEN and c.pid}
+
+
 def listener(port: int) -> int | None:
-    for c in psutil.net_connections("tcp"):
-        if c.status == psutil.CONN_LISTEN and c.laddr.port == port and c.pid:
-            return c.pid
-    return None
+    return listeners().get(port)
 
 
 def unit_active(unit: str) -> bool:
@@ -176,9 +178,9 @@ def main_pid(unit: str) -> int | None:
 def status(lib: dict, g: dict) -> list[dict]:
     """Each model with up, its pids' GPU memory per device id, and where it runs (or would run)."""
     by_uuid = {d["uuid"]: k for k, d in lib["devices"].items() if "uuid" in d}
-    place, out = placement(), []
+    place, out, listening = placement(), [], listeners()
     for m in lib["models"]:
-        pid = main_pid(m["unit"]) if m["run"] == "systemd" else listener(m["port"]) if m.get("port") else None
+        pid = main_pid(m["unit"]) if m["run"] == "systemd" else listening.get(m["port"]) if m.get("port") else None
         up = unit_active(m["unit"]) if m["run"] == "systemd" else pid is not None
         use = {}
         for p in _tree(pid) if pid else []:

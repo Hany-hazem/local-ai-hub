@@ -121,6 +121,35 @@ def parse_price(row) -> dict:
     return out
 
 
+PERF_READ, PERF_WRITE = 1000, 64  # shorter reads or answers say nothing about speed: start-up time dominates them
+CTX_STEPS = [(32768, "Up to 32K"), (65536, "32K to 64K"), (131072, "64K to 128K"), (262144, "128K to 256K"), (1 << 60, "Over 256K")]
+
+
+def speeds(rows: list[dict]) -> dict:
+    """Peak and average reading and writing speed of requests logged with "perf" = [tokens read, ms, tokens written, ms, requests open].
+    Averages are total tokens over total time, so one quick short request cannot lift them."""
+    out = {}
+    for kind, n, ms, least in (("read", 0, 1, PERF_READ), ("write", 2, 3, PERF_WRITE)):
+        got = [(r["perf"][n] / r["perf"][ms] * 1000, r) for r in rows if r["perf"][n] >= least and r["perf"][ms] > 0]
+        top = max(got, key=lambda x: x[0], default=None)
+        out[kind] = {"count": len(got), "avg": sum(r["perf"][n] for _, r in got) / sum(r["perf"][ms] for _, r in got) * 1000 if got else None,
+                     "peak": top and {"tok_s": top[0], "tokens": top[1]["perf"][n], "context": top[1]["in"], "t": top[1]["t"], "key": top[1]["key"], "open": top[1]["perf"][4]}}
+    return out
+
+
+def performance(since: float) -> dict:
+    # shortcut: reads the whole log on each call (the open Speed tab asks every 10 s); rotate requests.jsonl when it passes ~100 MB
+    lines = REQUESTS.read_text().splitlines() if REQUESTS.exists() else []
+    rows = [r for r in (json.loads(x) for x in lines if '"perf"' in x) if r["t"] >= since]
+    by_ctx, low = [], 0
+    for high, label in CTX_STEPS:
+        by_ctx.append({"label": label, **speeds([r for r in rows if low < r["in"] <= high])})
+        low = high
+    by_open = [{"label": f"{n} at once" if n < 5 else "5 or more", **speeds([r for r in rows if min(r["perf"][4], 5) == n])} for n in range(1, 6)]
+    return {"requests": len(rows), "first": rows[0]["t"] if rows else None, "total": speeds(rows), "by_context": by_ctx, "by_open": by_open,
+            "least": {"read": PERF_READ, "write": PERF_WRITE}}
+
+
 def recent(n: int = 100) -> list[dict]:
     # shortcut: reads the whole log for its tail; rotate requests.jsonl when it passes ~100 MB
     if not REQUESTS.exists():
@@ -278,17 +307,15 @@ def parse_bench(body) -> dict:
     return job
 
 
-def others_ram() -> int:
-    """RAM in use by everything except the Strata on the meter's upstream port (its process tree)."""
+def others_ram(pid: int | None) -> int:
+    """RAM in use by everything except Strata (pid and its process tree)."""
     vm, strata = psutil.virtual_memory(), 0
-    for c in psutil.net_connections("tcp"):
-        if c.status == psutil.CONN_LISTEN and c.laddr.port == port_of(UPSTREAM) and c.pid:
-            with contextlib.suppress(psutil.NoSuchProcess):
-                p = psutil.Process(c.pid)
-                # Its pinned context is shared memory that its own RSS hardly shows, so count the system's; its file pages are free cache.
-                # shortcut: /tmp files are shared memory too and land on Strata here; subtract tmpfs use if /tmp ever gets big.
-                strata = vm.shared + sum(i.rss - i.shared for x in [p, *p.children(recursive=True)] for i in [x.memory_info()])
-            break
+    if pid:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            p = psutil.Process(pid)
+            # Its pinned context is shared memory that its own RSS hardly shows, so count the system's; its file pages are free cache.
+            # shortcut: /tmp files are shared memory too and land on Strata here; subtract tmpfs use if /tmp ever gets big.
+            strata = vm.shared + sum(i.rss - i.shared for x in [p, *p.children(recursive=True)] for i in [x.memory_info()])
     return max(3 << 30, vm.total - vm.available - strata)
 
 
@@ -405,6 +432,8 @@ def usage_of(obj, seen: list[int]) -> None:
                 inp = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             out = u.get("completion_tokens", u.get("output_tokens")) or 0
             seen[0], seen[1] = max(seen[0], inp or 0), max(seen[1], out)
+        if len(seen) > 2 and isinstance(obj.get("timings"), dict):
+            seen[2] = obj["timings"]
         if "tokens_predicted" in obj:  # llama.cpp's /completion
             seen[0], seen[1] = max(seen[0], obj.get("tokens_evaluated") or 0), max(seen[1], obj["tokens_predicted"] or 0)
         for v in obj.values():
@@ -418,7 +447,7 @@ def scan(chunk: bytes, buf: bytearray, seen: list[int]) -> None:
     *lines, rest = bytes(buf).split(b"\n")
     buf[:] = rest
     for line in lines:
-        if line.startswith(b"data:"):
+        if line.startswith(b"data:") and any(k in line for k in (b'"usage"', b'"timings"', b'"tokens_predicted"')):  # not every token's line
             try:
                 usage_of(json.loads(line[5:]), seen)
             except ValueError:
@@ -717,7 +746,7 @@ class Meter:
                 self.start(port)
         self.start(strata)
 
-    async def add(self, name: str, seen: list[int]) -> None:
+    async def add(self, name: str, seen: list, opened: int = 0) -> None:
         async with self.lock:
             row = self.usage.setdefault(name, {"requests": 0, "input_tokens": 0, "output_tokens": 0})
             row["requests"] += 1
@@ -726,7 +755,10 @@ class Meter:
             row["last_used"] = time.time()
             _save(USAGE, self.usage)
             with REQUESTS.open("a") as f:  # one line per request: the dashboard prices each one
-                f.write(json.dumps({"t": round(row["last_used"], 1), "key": name, "in": seen[0], "out": seen[1]}) + "\n")
+                line = {"t": round(row["last_used"], 1), "key": name, "in": seen[0], "out": seen[1]}
+                if opened and len(seen) > 2 and seen[2]:  # Strata's own timings (OpenAI-style replies only), see speeds()
+                    line["perf"] = [seen[2].get(k) or 0 for k in ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms")] + [opened]
+                f.write(json.dumps(line) + "\n")
 
     async def admin(self, request):
         if not local_admin(request):
@@ -769,7 +801,7 @@ class Meter:
             return JSONResponse({"strata_up": up, "strata_port": port_of(UPSTREAM), "strata_starting": port_of(UPSTREAM) in self.starting,
                                  "control": True, "modes": bool(STRATA_CONFIG), "mode": load_mode(), "contexts": CONTEXTS,
                                  "kv_bytes_per_token": KV_BYTES_PER_TOKEN, "split": {"from": SPLIT_FROM, "slots": SMALL_SLOTS, "ctx": SMALL_CTX}, "ram_free": psutil.virtual_memory().available,
-                                 "ram_total": psutil.virtual_memory().total, "ram_others": others_ram(), "models": models, "overview": overview, "prices": load_prices(), "recent": recent(), "lan_url": f"http://{lan_ip()}:{request.url.port or 8181}", "keys": [
+                                 "ram_total": psutil.virtual_memory().total, "ram_others": others_ram(live_hub.get("strata", {}).get("pid")), "models": models, "overview": overview, "prices": load_prices(), "recent": recent(), "lan_url": f"http://{lan_ip()}:{request.url.port or 8181}", "keys": [
                 {"name": n, "active": n in self.keys, "hint": self.keys[n][:7] + "…" if n in self.keys else None,
                  **{"requests": 0, "input_tokens": 0, "output_tokens": 0, "last_used": None}, **self.usage.get(n, {})}
                 for n in names]})
@@ -986,6 +1018,9 @@ class Meter:
                     yield f"data: {json.dumps(sample)}\n\n"
                     await asyncio.sleep(float(hub.settings()["monitor_seconds"]))
             return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        if path == "/meter/api/speed" and request.method == "GET":
+            hours = {"hour": 1, "day": 24, "week": 168}.get(request.query_params.get("range"))
+            return JSONResponse(await asyncio.to_thread(performance, time.time() - hours * 3600 if hours else 0))
         if path == "/meter/api/prices" and request.method == "POST":
             try:
                 body = await request.json()
@@ -1089,6 +1124,7 @@ class Meter:
                                       content=await request.body())
         if model["id"] == "strata" and request.method == "POST":
             self.strata_open.add(req)
+        opened = len(self.strata_open) if req in self.strata_open else 0
         try:
             up = await self.http.send(req, stream=True)
         except asyncio.CancelledError:
@@ -1110,7 +1146,7 @@ class Meter:
                 return JSONResponse({"error": {"message": f"{model['name']} sent a reply that is not JSON"}}, 502)
             finally:
                 await up.aclose()
-        seen, buf, body = [0, 0], bytearray(), bytearray()
+        seen, buf, body = [0, 0, None], bytearray(), bytearray()
         is_json = "json" in up.headers.get("content-type", "")
 
         async def relay():
@@ -1136,8 +1172,8 @@ class Meter:
                     usage_of(json.loads(body), seen)
                 except ValueError:
                     pass
-            if seen != [0, 0] or request.method == "POST":
-                await self.add(name, seen)
+            if seen[:2] != [0, 0] or request.method == "POST":
+                await self.add(name, seen, opened)
 
         headers = {k: v for k, v in up.headers.items() if k.lower() not in HOP | {"content-encoding"}}
         return StreamingResponse(relay(), up.status_code, headers, background=BackgroundTask(count))

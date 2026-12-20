@@ -169,7 +169,7 @@ def test_hub_fit_and_commands(tmp_path, monkeypatch):
 def test_hub_ports_validate_and_wire(tmp_path, monkeypatch):
     import hub, pytest
     monkeypatch.setattr(hub, "LIBRARY", tmp_path / "models.json")
-    monkeypatch.setattr(hub, "listener", lambda port: None)
+    monkeypatch.setattr(hub, "listeners", dict)
     lib = hub.library()
     assert hub.wired(lib, 8182)["port"] == 28182 and hub.wired(lib, 9999) is None
     row = hub.parse_port(lib, {"port": 8199, "model": "bge", "host": "0.0.0.0", "key": True, "name": "x"})
@@ -243,7 +243,7 @@ def test_hub_scan_add_model_and_layouts(tmp_path, monkeypatch):
     import hub, os, pytest
     for k, v in (("LIBRARY", "models.json"), ("SETTINGS", "settings.json"), ("LAYOUTS", "layouts.json"), ("PLACEMENT", "placement.json")):
         monkeypatch.setattr(hub, k, tmp_path / v)
-    monkeypatch.setattr(hub, "listener", lambda port: None)
+    monkeypatch.setattr(hub, "listeners", dict)
     drive = tmp_path / "drive" / "m"
     drive.mkdir(parents=True)
     for f in ("Foo-7B-Q4.gguf", "mmproj-Foo.gguf", "Big-00001-of-00003.gguf", "Big-00002-of-00003.gguf", "ggml-whisper-small.bin", "notes.txt"):
@@ -338,3 +338,26 @@ def test_strata_active_requests_counted(tmp_path, monkeypatch):
         meter.http = httpx.AsyncClient(transport=httpx.MockTransport(fail))
         assert (await meter.handle(ask(), port=9)).status_code == 502 and not meter.strata_open
     asyncio.run(go())
+
+
+def test_speeds(tmp_path, monkeypatch):
+    """Strata's timings are picked out of a stream, logged with the request, and turned into peaks and weighted averages."""
+    import asyncio
+    for a in ("REQUESTS", "USAGE"):
+        monkeypatch.setattr(m, a, tmp_path / a)
+    seen, buf = [0, 0, None], bytearray()
+    t = {"prompt_n": 2000, "prompt_ms": 1000.0, "predicted_n": 100, "predicted_ms": 1000.0}
+    m.scan(b"data: " + json.dumps({"usage": {"prompt_tokens": 40000, "completion_tokens": 100}, "timings": t}).encode() + b"\n", buf, seen)
+    meter = m.Meter()
+    async def go():
+        await meter.add("a", seen, 1)
+        await meter.add("b", [200000, 300, {**t, "prompt_n": 10, "predicted_n": 300}], 5)  # 300 tok/s; a 10-token read is not counted
+        await meter.add("c", [5, 5, None], 1)                                             # no timings: logged, not counted
+        await meter.add("d", [5, 5])
+    asyncio.run(go())
+    p = m.performance(0)
+    assert p["requests"] == 2 and p["total"]["write"]["avg"] == 200 and p["total"]["write"]["peak"]["tok_s"] == 300
+    assert p["total"]["write"]["peak"]["context"] == 200000 and p["total"]["write"]["peak"]["open"] == 5
+    assert p["total"]["read"]["count"] == 1 and p["total"]["read"]["peak"]["tok_s"] == 2000
+    assert [x["write"]["count"] for x in p["by_context"]] == [0, 1, 0, 1, 0] and [x["write"]["count"] for x in p["by_open"]] == [1, 0, 0, 0, 1]
+    assert m.performance(9e12)["total"]["write"] == {"count": 0, "avg": None, "peak": None} and "perf" not in m.recent()[0]

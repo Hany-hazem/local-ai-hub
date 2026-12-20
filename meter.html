@@ -223,6 +223,7 @@
     <button type="button" role="tab" id="tab-layouts" aria-controls="panel-layouts" aria-selected="false" tabindex="-1">Layouts</button>
     <button type="button" role="tab" id="tab-monitor" aria-controls="panel-monitor" aria-selected="false" tabindex="-1">Monitor</button>
     <button type="button" role="tab" id="tab-bench" aria-controls="panel-bench" aria-selected="false" tabindex="-1">Benchmark</button>
+    <button type="button" role="tab" id="tab-speed" aria-controls="panel-speed" aria-selected="false" tabindex="-1">Speed</button>
     <button type="button" role="tab" id="tab-usage" aria-controls="panel-usage" aria-selected="false" tabindex="-1">Keys & usage</button>
     <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
   </nav>
@@ -387,6 +388,18 @@
       <div><h3>nvtop <span class="sub">(nvtop -s)</span></h3><pre class="term" id="nvtop" aria-live="off"></pre></div>
       <div><h3>top <span class="sub">(top -b, model PIDs)</span></h3><pre class="term" id="top" aria-live="off"></pre></div>
     </div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-speed" aria-labelledby="tab-speed" tabindex="0" hidden>
+  <section class="card">
+    <div class="mon-head"><h2>Strata speed</h2>
+      <div class="seg" role="group" aria-label="Time range" id="sp-range"><button type="button" data-r="hour" aria-pressed="false">Hour</button><button type="button" data-r="day" aria-pressed="true">Day</button><button type="button" data-r="week" aria-pressed="false">Week</button><button type="button" data-r="all" aria-pressed="false">All</button></div></div>
+    <p class="sub" id="sp-note"></p>
+    <div class="tiles" id="sp-tiles"></div>
+    <h3>By context size</h3>
+    <div class="table-wrap"><table><thead><tr><th>Context in the request</th><th class="num">Writing avg</th><th class="num">Writing peak</th><th class="num">Reading avg</th><th class="num">Reading peak</th><th class="num">Answers</th></tr></thead><tbody id="sp-ctx"></tbody></table></div>
+    <h3>By requests running at once</h3>
+    <div class="table-wrap"><table><thead><tr><th>When it started</th><th class="num">Writing avg</th><th class="num">Writing peak</th><th class="num">Reading avg</th><th class="num">Reading peak</th><th class="num">Answers</th></tr></thead><tbody id="sp-open"></tbody></table></div>
   </section>
   </div>
   <div class="panel" role="tabpanel" id="panel-bench" aria-labelledby="tab-bench" tabindex="0" hidden>
@@ -981,6 +994,7 @@ function showTab(name, focus = false) {
   if (name === "settings") loadSettings();
   if (name === "layouts") loadLayouts();
   if (name === "bench") loadBench();
+  if (name === "speed") refreshSpeed();
 }
 for (const t of tabs) {
   t.onclick = () => showTab(t.id.slice(4));
@@ -1406,6 +1420,24 @@ async function refreshAlerts() {
       ` at ${new Date(x.t * 1000).toLocaleTimeString()}: ${x.why}${x.restarted ? " · restarting it" : ""}`))),
     el("button", { type: "button", onclick: async () => { await fetch("/meter/api/alerts", { method: "DELETE" }); refreshAlerts(); } }, "Dismiss"));
 }
+// Speed tab: peaks and averages of real requests, from the timings Strata sends with each answer
+let speedRange = "day";
+const rate = v => v == null ? "–" : v >= 100 ? fmt(Math.round(v)) : v.toFixed(1), kTok = n => n >= 10000 ? Math.round(n / 1000) + "K" : fmt(n);
+async function refreshSpeed() {
+  if ($("panel-speed").hidden || document.hidden) return;
+  let d; try { const r = await fetch("/meter/api/speed?range=" + speedRange); if (!r.ok) throw 0; d = await r.json(); } catch { $("sp-note").textContent = "Could not load the speeds."; return; }
+  $("sp-note").textContent = d.requests ? `${fmt(d.requests)} requests since ${new Date(d.first * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. In tokens per second, for each request on its own. Counts reads of ${fmt(d.least.read)}+ tokens and answers of ${d.least.write}+.`
+    : "No timed requests in this period yet. Speeds are recorded from now on, for requests that go through the hub.";
+  const peak = (label, p, verb) => el("div", { className: "tile" }, el("div", { className: "label" }, label), el("div", { className: "value" }, rate(p?.tok_s)),
+    el("div", { className: "sub" }, p ? `${verb} ${kTok(p.tokens)} tokens in a ${kTok(p.context)} context, ${p.open > 1 ? `${p.open} requests open` : "running alone"}. ${p.key}, ${new Date(p.t * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : "No data yet"));
+  const avg = (label, x, what) => el("div", { className: "tile" }, el("div", { className: "label" }, label), el("div", { className: "value" }, rate(x.avg)), el("div", { className: "sub" }, `over ${fmt(x.count)} ${what}${x.count === 1 ? "" : "s"}`));
+  const t = d.total;
+  $("sp-tiles").replaceChildren(peak("Peak writing", t.write.peak, "Wrote"), avg("Average writing", t.write, "answer"), peak("Peak reading", t.read.peak, "Read"), avg("Average reading", t.read, "long read"));
+  const row = x => el("tr", {}, el("td", {}, x.label), ...[x.write.avg, x.write.peak?.tok_s, x.read.avg, x.read.peak?.tok_s].map(v => el("td", { className: "num" + (v == null ? " sub" : "") }, rate(v))), el("td", { className: "num" }, fmt(x.write.count)));
+  $("sp-ctx").replaceChildren(...d.by_context.map(row)); $("sp-open").replaceChildren(...d.by_open.map(row));
+}
+for (const b of $("sp-range").children) b.onclick = () => { speedRange = b.dataset.r; for (const o of $("sp-range").children) o.setAttribute("aria-pressed", o === b); refreshSpeed(); };
+setInterval(refreshSpeed, 10000);
 refreshAlerts(); setInterval(refreshAlerts, 10000);
 $("st-add-folder").onsubmit = async e => {
   e.preventDefault();
@@ -1415,7 +1447,8 @@ $("st-add-folder").onsubmit = async e => {
 
 showTab(location.hash.slice(1) || "overview");
 refresh(); refreshHub();
-setInterval(refresh, 3000); setInterval(refreshHub, 3000);
+setInterval(() => document.hidden || refresh(), 3000); setInterval(() => document.hidden || refreshHub(), 3000);  // a hidden window asks for nothing
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); refreshHub(); refreshSpeed(); } });
 </script>
 </body>
 </html>

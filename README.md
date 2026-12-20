@@ -14,6 +14,7 @@ Built for one PC: an RTX 4070 Ti SUPER (16 GB), an RTX 3060 (12 GB) and 64 GB of
 - **Keys and usage:** one API key per agent, with token counts and what the same tokens would cost in the cloud.
 - **Agent catalog:** agents read `/v1/hub.md` to learn which models and ports exist and how to call them.
 - **Monitor:** live GPU, CPU and RAM use, and every model process.
+- **Speed:** peak and average writing and reading speed of real Strata requests, by context size and by how many ran at once.
 - **Benchmark:** tries different settings on a temporary copy of a model and saves the best.
 - **Crash watch:** notifies you when a model dies, with the reason from its log, and can restart it.
 
