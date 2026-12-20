@@ -299,3 +299,36 @@ def test_agent_catalog_markdown_and_api_styles():
           "needs_key": True, "key_on_this_pc": True, "model": chat, "example": "curl x"}], "models": [chat], "devices": [{"name": "GPU", "free_mib": 1, "total_mib": 2}],
           "strata": {}, "limits": ["l"], "you": None, "your_usage": None})
     assert "### 9 · Chat" in md and "this PC only" in md and "500 per request, 2 at once" in md and "required" in md
+
+
+def test_strata_active_requests_counted(tmp_path, monkeypatch):
+    """Open Strata requests are counted while they stream, and not any more when they end or fail."""
+    import asyncio, httpx
+    from starlette.requests import Request
+    monkeypatch.setattr(m.hub, "library", lambda: {"models": [{"id": "strata", "name": "S", "port": 1}], "ports": [{"port": 9, "model": "strata"}]})
+
+    class Slow(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"a"
+            yield b"b"
+
+    async def go():
+        meter = m.Meter()
+        ask = lambda: Request({"type": "http", "method": "POST", "path": "/v1/chat/completions", "query_string": b"", "headers": [],
+                               "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 9), "scheme": "http"}, receive)
+        async def receive():
+            return {"type": "http.request", "body": b"{}", "more_body": False}
+        meter.http = httpx.AsyncClient(transport=httpx.MockTransport(lambda q: httpx.Response(200, stream=Slow())))
+        r = await meter.handle(ask(), port=9)
+        it = r.body_iterator
+        await anext(it)
+        assert len(meter.strata_open) == 1
+        async for _ in it:
+            pass
+        assert not meter.strata_open
+
+        def fail(q):
+            raise httpx.ConnectError("down")
+        meter.http = httpx.AsyncClient(transport=httpx.MockTransport(fail))
+        assert (await meter.handle(ask(), port=9)).status_code == 502 and not meter.strata_open
+    asyncio.run(go())

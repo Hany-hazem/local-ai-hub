@@ -411,6 +411,7 @@ class Meter:
         self.http = httpx.AsyncClient(base_url=UPSTREAM, timeout=None)
         self.models = migrate_names(json.loads(MODELS.read_text())) if MODELS.exists() else {}
         self.live = {}  # name -> {"up": bool, "active": int}, not saved
+        self.strata_open = set()  # requests Strata is working on now (it has no llama-server style counter)
         self.starting = {}  # port -> Popen of the start script, while it runs
         self.servers = {}  # hub port -> (uvicorn server, task, host), all but the main one
         self.bench = {"state": "idle", "results": [], "log": [], "job": None, "current": None}
@@ -731,7 +732,7 @@ class Meter:
                        **{k: h.get(k) for k in ("device", "use", "kind")}, "proc_up": h.get("up", False)}
                 if x["id"] == "strata":
                     used = list(self.usage.values())
-                    row.update(up=up, proc_up=bool(h.get("pid")) or up, starting=port_of(UPSTREAM) in self.starting,
+                    row.update(up=up, active=len(self.strata_open), proc_up=bool(h.get("pid")) or up, starting=port_of(UPSTREAM) in self.starting,
                                input_tokens=sum(u.get("input_tokens", 0) for u in used), output_tokens=sum(u.get("output_tokens", 0) for u in used),
                                last_used=max((u["last_used"] for u in used if u.get("last_used")), default=None))
                 overview.append(row)
@@ -1057,9 +1058,15 @@ class Meter:
         req = self.http.build_request(request.method, f"http://127.0.0.1:{model['port']}{path}", params=request.query_params,
                                       headers=[(k, v) for k, v in request.headers.items() if k.lower() not in HOP],
                                       content=await request.body())
+        if model["id"] == "strata" and request.method == "POST":
+            self.strata_open.add(req)
         try:
             up = await self.http.send(req, stream=True)
+        except asyncio.CancelledError:
+            self.strata_open.discard(req)
+            raise
         except httpx.HTTPError as e:
+            self.strata_open.discard(req)
             return JSONResponse({"error": {"message": f"{model['name']} unreachable: {e}"}}, 502)
         if model.get("text_prefix") and path.endswith("/audio/transcriptions") and "json" in up.headers.get("content-type", ""):
             # A model that tags its transcript (Qwen3-ASR: "language English<asr_text>..."): drop the tag, keep the language
@@ -1078,16 +1085,20 @@ class Meter:
         is_json = "json" in up.headers.get("content-type", "")
 
         async def relay():
-            async for chunk in up.aiter_raw():
-                if is_json:
-                    body.extend(chunk)
-                else:
-                    scan(chunk, buf, seen)
-                yield chunk
+            try:
+                async for chunk in up.aiter_raw():
+                    if is_json:
+                        body.extend(chunk)
+                    else:
+                        scan(chunk, buf, seen)
+                    yield chunk
+            finally:
+                self.strata_open.discard(req)
 
         # shortcut: a stream the client cuts off counts as a request with 0 tokens (Strata sends usage only at the end);
         # estimate from the streamed chunks if agents often cancel mid-answer.
         async def count():  # runs once the response ends, also when the client left mid-stream
+            self.strata_open.discard(req)
             await up.aclose()
             if name is None:
                 return

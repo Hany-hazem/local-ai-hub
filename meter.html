@@ -355,7 +355,7 @@
         <button type="button" class="preset" data-ctx="1048576" data-pslots="1" aria-pressed="false"><strong>Big context</strong>
           <span class="sub">1M tokens, 1 slot, 3060 helper. ~24 GB RAM; prompts ~3,500 tok/s, answers ~100 tok/s.</span></button>
         <button type="button" class="preset" data-ctx="524288" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
-          <span class="sub">512K tokens, 5 slots, 3060 helper. ~30 GB RAM; big prompts ~3,000 tok/s, ~70–100 tok/s in total with five at once.</span></button>
+          <span class="sub">512K tokens, 5 slots, 3060 helper. ~30 GB RAM; big prompts ~3,000 tok/s, ~100 tok/s in total with five at once.</span></button>
       </div>
       <p class="sub custom-label">Or set your own:</p>
       <div class="setting"><label for="ctx">Context</label>
@@ -625,7 +625,7 @@ async function refresh() {
   $("engine-card").hidden = !s.control;
   showModes(s);
   const sm = s.mode?.mode === "agentic" ? s.mode.agentic : { ctx: 16384, slots: 8 };
-  engineList = [{ name: `Strata · Qwen4-35B-A3B · ${kLabel(sm.ctx)} × ${sm.slots}`, port: s.strata_port, up: s.strata_up, starting: s.strata_starting, active: 0 }, ...s.models];
+  engineList = [{ name: `Strata · Qwen4-35B-A3B · ${kLabel(sm.ctx)} × ${sm.slots}`, port: s.strata_port, up: s.strata_up, starting: s.strata_starting, active: s.overview.find(m => m.key === "strata")?.active ?? 0 }, ...s.models];
   $("engine").replaceChildren(...engineList.map(m => {
     const state = m.up ? (m.active ? `busy · ${m.active}` : "running") : m.starting ? "starting…" : "stopped";
     return el("tr", {}, el("td", {}, m.name, el("div", { className: "sub" }, "127.0.0.1:" + m.port)),
