@@ -355,7 +355,7 @@
         <button type="button" class="preset" data-ctx="1048576" data-pslots="1" aria-pressed="false"><strong>Big context</strong>
           <span class="sub">1M tokens, 1 slot, 3060 helper. ~24 GB RAM; prompts ~3,500 tok/s, answers ~100 tok/s.</span></button>
         <button type="button" class="preset" data-ctx="524288" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
-          <span class="sub">512K tokens, 5 slots, 3060 helper. ~30 GB RAM; big prompts ~3,000 tok/s, ~100 tok/s in total with five at once.</span></button>
+          <span class="sub">5 slots: 3 of 512K on the 4070 Ti, 2 of 192K on the 3060. ~40 GB RAM; ~150 tok/s in total with five at once.</span></button>
       </div>
       <p class="sub custom-label">Or set your own:</p>
       <div class="setting"><label for="ctx">Context</label>
@@ -743,11 +743,13 @@ function drawPick() {
   for (const b of document.querySelectorAll("[data-slots]")) b.setAttribute("aria-pressed", +b.dataset.slots === pick.slots);
   for (const b of document.querySelectorAll(".preset")) b.setAttribute("aria-pressed", +b.dataset.ctx === pick.ctx && +b.dataset.pslots === pick.slots);
   // Besides its context, Strata keeps ~12 GB in RAM: experts neither card holds, up to 4 GB of idle chats, and its own working memory
-  // (20 Dec 2026, 512K x 5). 4 GB stay for the desktop.
-  const need = pick.ctx * (pick.slots + 1) * s.kv_bytes_per_token, rest = (pick.slots === 1 ? 8 : 12) * GB;
+  // (20 Dec 2026, 512K x 5). 4 GB stay for the desktop. With an engine per GPU all experts are in RAM too: ~27 GB.
+  // From s.split.from slots on, each GPU has an engine of its own: the 3060's slots are smaller, and both keep one spare context.
+  const sp = s.split, two = pick.slots >= sp.from && pick.ctx >= sp.ctx;
+  const need = (two ? pick.ctx * (pick.slots - sp.slots + 1) + sp.ctx * (sp.slots + 1) : pick.ctx * (pick.slots + 1)) * s.kv_bytes_per_token, rest = (two ? 27 : pick.slots === 1 ? 8 : 12) * GB;
   const room = s.ram_total - s.ram_others - rest - 4 * GB, fits = need <= room;
   $("fit").className = "fit " + (fits ? "good" : "bad");
-  $("fit").textContent = `Context memory ${(need / GB).toFixed(1)} GB (${kLabel(pick.ctx)} × ${pick.slots} slot${pick.slots > 1 ? "s" : ""}, plus one Strata keeps for itself), ` +
+  $("fit").textContent = `Context memory ${(need / GB).toFixed(1)} GB (${two ? `${pick.slots - sp.slots} slots of ${kLabel(pick.ctx)} on the 4070 Ti and ${sp.slots} of ${kLabel(sp.ctx)} on the 3060, plus one spare each` : `${kLabel(pick.ctx)} × ${pick.slots} slot${pick.slots > 1 ? "s" : ""}, plus one Strata keeps for itself`}), ` +
     `room for it ${(Math.max(0, room) / GB).toFixed(1)} GB of RAM. ` + (fits ? "Fits." : "Too big: pick a smaller context or fewer slots.") +
     (fits && pick.slots > 1 && pick.ctx > 524288 ? " Big prompts will read slowly at this size (1M × 2 measured ~1,600 tok/s against ~3,500–3,900 at 1M × 1 or 512K × 2)." : "");
   const same = s.mode.mode === "agentic" && s.mode.agentic.ctx === pick.ctx && s.mode.agentic.slots === pick.slots;
@@ -893,7 +895,7 @@ function drawHub() {
   const lib = hub.models.filter(m => !m.up && !m.starting);
   const box = $("hub"); box.replaceChildren(zone("lib", "Library", "Stopped models", lib, null));
   for (const d of hub.devices) {
-    const helper = d.id === "3060" && hub.models.some(m => m.id === "strata" && m.up && m.use["3060"]) ? " · Strata helper here" : "";
+    const helper = d.id === "3060" && hub.models.some(m => m.id === "strata" && m.up && m.use["3060"]) ? " · Strata here too" : "";
     box.append(zone(d.id, d.name, `${gb(d.used)} of ${gb(d.total)} used${helper}`, at(d.id), d));
   }
 }
@@ -1229,7 +1231,7 @@ function drawLayouts() {
   const devName = d => d === "4070" ? "4070 Ti" : d === "3060" ? "3060" : d === "cpu" ? "CPU" : d;
   $("layouts").replaceChildren(...layoutsList.map(l => {
     const run = Object.entries(l.models || {}).filter(([, d]) => d), st = l.strata || {};
-    const strata = st.mode === "agentic" ? `Strata ${kLabel(st.agentic.ctx)} × ${st.agentic.slots} + 3060 helper` : st.mode === "aegis" ? "Strata 16K × 8" : "";
+    const strata = st.mode === "agentic" ? `Strata ${kLabel(st.agentic.ctx)} × ${st.agentic.slots}, both GPUs` : st.mode === "aegis" ? "Strata 16K × 8" : "";
     const card = el("div", { className: "layout" + (isActive(l) ? " on" : "") }, el("strong", {}, l.name, isActive(l) ? el("span", { className: "tag" }, "active") : ""), el("span", { className: "sub" }, l.description || ""),
       el("div", { className: "chips" }, ...(strata ? [el("span", { className: "chip" }, strata)] : []),
         ...run.filter(([id]) => id !== "strata").map(([id, d]) => el("span", { className: "chip" }, `${name(id)} · ${devName(d)}`))),

@@ -208,7 +208,7 @@ def catalog_md(c: dict) -> str:
         L.append("- API key: " + ("required (Authorization: Bearer <key>)" if p["key_on_this_pc"] else
                                   "required from the LAN (Authorization: Bearer <key>); optional on this PC" if p["needs_key"] else "not needed"))
         if m:
-            ctx = f", context {m['context']:,} tokens" + (f" ({m['context_per_slot']:,} per request, {m['slots']} at once)" if m.get("slots") else "") if m.get("context") else ""
+            ctx = f", context {m['context']:,} tokens" + (f" ({m.get('slots_detail') or format(m['context_per_slot'], ',') + ' per request'}, {m['slots']} at once)" if m.get("slots") else "") if m.get("context") else ""
             L.append(f"- Model: **{m['name']}** ({m['kind']}) · {m['status']}" + (f" on {m['device']}" if m.get("device") else "") + ctx)
             L.append(f"- API: {m['api']['style']}: " + "; ".join(f"`{e}`" for e in m["api"]["endpoints"]))
             if m["api"].get("headers"):
@@ -315,18 +315,41 @@ AGENTIC_OPTS = {"--kv": "q4_0", "--conversation-cache-mib": "4096"}
 HELPER_ENV = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "0,1"}   # CUDA0 = 4070 Ti, CUDA1 = 3060; "gpu" stays 0 so no layer split
 
 
-def write_agentic_config(ctx: int) -> None:
-    """The AEGIS Strata config with another --max-context, the 3060 as helper cache and its own engine log."""
+# From this many slots on, each GPU answers requests of its own (strata_split.py) instead of the 3060 only helping: one copy of the
+# experts in RAM, 2 slots of 192K on the 3060 (subagents), the rest at full context on the 4070 Ti. Longer prompts always go to the 4070 Ti.
+SPLIT_FROM, SMALL_SLOTS, SMALL_CTX = 4, 2, 196608
+
+
+def split_slots(ctx: int, slots: int) -> bool:
+    return slots >= SPLIT_FROM and ctx >= SMALL_CTX
+
+
+def context_bytes(ctx: int, slots: int) -> int:
+    """RAM the contexts pin: one per slot plus one for each engine."""
+    if split_slots(ctx, slots):
+        return KV_BYTES_PER_TOKEN * (ctx * (slots - SMALL_SLOTS + 1) + SMALL_CTX * (SMALL_SLOTS + 1))
+    return KV_BYTES_PER_TOKEN * ctx * (slots + 1)
+
+
+def write_agentic_config(ctx: int, slots: int = 1) -> None:
+    """The AEGIS Strata config with another --max-context, the 3060 as helper cache or second engine, and its own engine log."""
+    split = split_slots(ctx, slots)
     c = json.loads(Path(STRATA_CONFIG).read_text())
     for k in ("args", "args_written"):
         a = list(c[k])
-        for flag, v in {"--max-context": str(ctx), **AGENTIC_OPTS}.items():
+        for flag, v in {"--max-context": str(ctx), **AGENTIC_OPTS, **({"--conversation-cache-mib": "2048"} if split else {})}.items():
             if flag in a:
                 a[a.index(flag) + 1] = v
             else:
                 a += [flag, v]
-        c[k] = a + (HELPER_ARGS if "--expert-cache-device1" not in a else [])
-    c["env"] = {**(c.get("env") or {}), **HELPER_ENV}
+        c[k] = a + (HELPER_ARGS if "--expert-cache-device1" not in a and not split else [])
+    if split:
+        c["env"] = {**(c.get("env") or {}), "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+        c["gpu"], c["replica_shared_arena"] = [0, 1], True
+        c["replicas"] = [{"gpus": [0], "args": ["--batch", str(slots - SMALL_SLOTS)]},
+                         {"gpus": [1], "args": ["--batch", str(SMALL_SLOTS), "--max-context", str(SMALL_CTX)]}]
+    else:
+        c["env"] = {**(c.get("env") or {}), **HELPER_ENV}
     c["log"] = str(Path(c["log"]).with_name(f"agentic-{ctx // 1024}k.engine.log"))
     _save(AGENTIC_CONFIG, c)
 
@@ -465,6 +488,9 @@ class Meter:
             elif m["id"] == "strata":
                 ctx, slots = (mode["agentic"]["ctx"], mode["agentic"]["slots"]) if mode["mode"] == "agentic" else (16384, AEGIS_SLOTS)
                 info |= {"context": ctx * slots, "slots": slots, "context_per_slot": ctx}
+                if mode["mode"] == "agentic" and split_slots(ctx, slots):
+                    info |= {"context": ctx * (slots - SMALL_SLOTS) + SMALL_CTX * SMALL_SLOTS,
+                             "slots_detail": f"{slots - SMALL_SLOTS} of {ctx:,} tokens, {SMALL_SLOTS} of {SMALL_CTX:,}; each request is sent where it fits"}
             return info
 
         models = {m["id"]: model_info(m) for m in lib["models"]}
@@ -560,13 +586,16 @@ class Meter:
             hub.set_want("strata", hub.placement().get("strata", {}).get("device") or "4070")   # a stop cleared it: start again after a reboot
             mode = load_mode()
             if mode["mode"] == "agentic":
-                write_agentic_config(mode["agentic"]["ctx"])
+                write_agentic_config(mode["agentic"]["ctx"], mode["agentic"]["slots"])
                 cfg, slots = AGENTIC_CONFIG, mode["agentic"]["slots"]
             else:
                 write_aegis_config()
                 cfg, slots = AEGIS_CONFIG, AEGIS_SLOTS
-            cmd, cwd = [".venv/bin/python", "-m", "serve.server", "--engine", "strata", "--config", str(cfg),
-                        "--host", "127.0.0.1", "--port", str(port), "--parallel", str(slots)], hub.settings()["strata_dir"]
+            split = mode["mode"] == "agentic" and split_slots(mode["agentic"]["ctx"], slots)
+            cmd = [".venv/bin/python", *([str(Path(__file__).with_name("strata_split.py"))] if split else ["-m", "serve.server"]),
+                   "--engine", "strata", "--config", str(cfg), "--host", "127.0.0.1", "--port", str(port),
+                   *([] if split else ["--parallel", str(slots)])]  # split: the config gives each engine its slots
+            cwd = hub.settings()["strata_dir"]
         elif port != 8184 or not cmd[0]:
             return
         with (STATE / f"start-{port}.log").open("w") as f:
@@ -633,7 +662,7 @@ class Meter:
         if m.get("locked") or m["run"] == "none":
             return 400, {"error": f"{m['name']} is " + ("managed by other work" if m.get("locked") else "not runnable yet")}
         if device is not None and device not in m["devices"]:
-            hint = " Agentic mode adds the 3060 as its helper." if m["id"] == "strata" else ""
+            hint = " Agentic mode uses the 3060 too." if m["id"] == "strata" else ""
             return 400, {"error": f"{m['name']} runs on: {', '.join(m['devices'])}.{hint}"}
         with self.move_lock:  # several moves run at once; each model moves once at a time, and loading ones keep their room
             if model_id in self.moving:
@@ -739,7 +768,7 @@ class Meter:
             overview.sort(key=lambda r: not (r["up"] or r["proc_up"]))
             return JSONResponse({"strata_up": up, "strata_port": port_of(UPSTREAM), "strata_starting": port_of(UPSTREAM) in self.starting,
                                  "control": True, "modes": bool(STRATA_CONFIG), "mode": load_mode(), "contexts": CONTEXTS,
-                                 "kv_bytes_per_token": KV_BYTES_PER_TOKEN, "ram_free": psutil.virtual_memory().available,
+                                 "kv_bytes_per_token": KV_BYTES_PER_TOKEN, "split": {"from": SPLIT_FROM, "slots": SMALL_SLOTS, "ctx": SMALL_CTX}, "ram_free": psutil.virtual_memory().available,
                                  "ram_total": psutil.virtual_memory().total, "ram_others": others_ram(), "models": models, "overview": overview, "prices": load_prices(), "recent": recent(), "lan_url": f"http://{lan_ip()}:{request.url.port or 8181}", "keys": [
                 {"name": n, "active": n in self.keys, "hint": self.keys[n][:7] + "…" if n in self.keys else None,
                  **{"requests": 0, "input_tokens": 0, "output_tokens": 0, "last_used": None}, **self.usage.get(n, {})}

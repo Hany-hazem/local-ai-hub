@@ -4,7 +4,7 @@ Library: ~/.config/ai-hub/models.json (written with defaults on first run; edit 
 Kinds of runner:
   llama    the hub runs a server itself (llama-server unless "exe" says another, e.g. whisper-server); the device is set by
            CUDA_VISIBLE_DEVICES (GPU UUID), plus "gpu_args"/"cpu_args" (default -ngl 999 / -ngl 0)
-  strata   Strata on 8180, started by the meter (AEGIS / Agentic modes); 4070 Ti only, the 3060 joins as helper in Agentic
+  strata   Strata on 8180, started by the meter (AEGIS / Agentic modes); on the 4070 Ti; Agentic uses the 3060 too
   systemd  a user unit; moving it writes <unit>.d/ai-hub-gpu.conf (CUDA_VISIBLE_DEVICES) and restarts it
   external a server the hub only watches (its port), never starts or stops
   none     no server yet: shown, not runnable
@@ -34,7 +34,7 @@ DEFAULT = {
                 "cpu": {"name": "CPU / RAM"}},
     "models": [
         {"id": "strata", "name": "Qwen4-35B-A3B (Strata)", "kind": "language", "port": 8180, "run": "strata",
-         "devices": ["4070"], "vram_mib": 11000, "note": "The 3060 joins as helper in Agentic mode. Sizes its expert cache to the free memory."},
+         "devices": ["4070"], "vram_mib": 11000, "note": "Agentic mode uses the 3060 too: as a second engine from 4 slots on, as a helper below. Sizes its expert cache to the free memory."},
         {"id": "judge1", "name": "Qwen3Guard-Gen-4B", "kind": "judge", "port": 28182, "run": "llama", "devices": ["4070", "3060", "cpu"],
          "vram_mib": 5600, "args": ["-m", f"{GUARDS}/Qwen3Guard-Gen-4B.Q6_K.gguf", *AEGIS_JUDGE]},
         {"id": "judge2", "name": "Nemotron 3.5 Content Safety", "kind": "judge", "port": 28183, "run": "llama", "devices": ["4070", "3060", "cpu"],
@@ -551,7 +551,7 @@ def layouts() -> list[dict]:
              "description": "Both judges plus Strata on the 4070 Ti: 16K context, 8 slots, for many browsers.",
              "strata": {"mode": "aegis"}, "models": {"strata": "4070", "judge1": dev("judge1", "3060"), "judge2": dev("judge2", "3060")}},
             {"id": "agentic-5x512k", "name": "Agentic: five agents", "builtin": True,
-             "description": "No judges. Strata 512K x 5 slots with the 3060 as helper.",
+             "description": "No judges. Strata with 5 slots: 3 of 512K on the 4070 Ti, 2 of 192K on the 3060.",
              "strata": {"mode": "agentic", "agentic": {"ctx": 524288, "slots": 5}}, "models": {"strata": "4070", "judge1": None, "judge2": None}},
             {"id": "agentic-1m", "name": "Agentic: big context", "builtin": True,
              "description": "No judges. Strata 1M x 1 slot with the 3060 as helper.",

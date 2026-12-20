@@ -98,15 +98,18 @@ These are the ports a new install starts with. Add, rename or rewire them in the
 | Mode | Strata | Second GPU |
 |---|---|---|
 | AEGIS | 16K context × 8 slots, for many small requests | Runs the two judge models |
-| Agentic | 64K to 1M context × 1 to 6 slots, for coding agents | Holds extra experts for Strata |
+| Agentic, 1 to 3 slots | 64K to 1M context per slot | Holds extra experts for Strata |
+| Agentic, 4 to 6 slots | All but 2 slots at 64K to 1M context, on the big GPU | Runs its own 2 slots of 192K |
 
-Agentic presets are 512K × 5 and 1M × 1. Each slot has the full context.
+Agentic presets are five agents (3 × 512K + 2 × 192K) and one slot of 1M.
+
+From 4 slots on, each GPU runs a Strata engine of its own and both share one copy of the experts in RAM. `strata_split.py` starts them and sends each request to a GPU it fits: prompts over about 180K tokens always go to the big one. It wraps Strata's own router from outside, so updating Strata does not undo it. The sizes are `SPLIT_FROM`, `SMALL_SLOTS` and `SMALL_CTX` in `strata_meter.py`.
 
 What we learned about memory with 512K × 5 (measured December 2026, engine 0.1.83):
 
-- **Strata reserves one context more than the number of slots.** With `--kv q4_0` that is 2.81 GiB × 6 = 16.9 GiB of RAM.
+- **Each Strata engine reserves one context more than its slots.** With `--kv q4_0` a 512K context takes 2.81 GiB and a 192K one 1.05 GiB, so 3 + 2 slots take 4 × 2.81 + 3 × 1.05 = 14.4 GiB of RAM.
 - **Leave RAM for the model file.** The larger `k8v4` format (23.9 GiB) worked at first, then fell to about 20 tok/s: Linux had no room left to cache the 19.6 GB model file, so Strata kept re-reading it from disk.
-- **A second GPU as Strata's helper saves RAM, not time.** Measured with five clients at 512K: 4070 + 3060 helper 100 tok/s with 22 GB of RAM left; 4070 alone 123 tok/s with 9 GB left; one engine per GPU 152 tok/s with under 3 GB left, which is too little to run safely on 64 GB.
+- **A second GPU as Strata's helper saves RAM, not time.** Measured with five clients at 512K: 4070 + 3060 helper 100 tok/s with 22 GB of RAM left; 4070 alone 123 tok/s with 9 GB left; one engine per GPU 152 tok/s, but with 512K on both cards under 3 GB was left. Giving the small card 192K leaves 4 to 5 GB, with short dips to 2.75 GB. With real coding agents the gain over the helper setup was smaller, about 155 against 140 tok/s.
 - **Keep about 2 GB of VRAM in reserve** (`--vram-reserve-mib 2048` in the run config). With 1 GB, the 4070 fell to 4 MiB free under load.
 - **Idle chats are capped at 4 GiB** of RAM. Strata's own default let them reach 10.6 GiB.
 - **Don't use `--remote-expert-opt`.** On engine 0.1.76 it garbled tool calls and dropped words.
@@ -131,7 +134,8 @@ What we learned about memory with 512K × 5 (measured December 2026, engine 0.1.
 | `meter-window/` | Small Rust window for the dashboard |
 | `strata-meter.service` | Example systemd user service |
 | `aegis-engine.sh`, `strata-desktop.sh` | Desktop launchers for the two modes |
-| `test_strata_meter.py` | Tests |
+| `strata_split.py` | Starts Strata with one engine per GPU and sends each request where it fits |
+| `test_strata_meter.py`, `test_strata_split.py` | Tests (the second runs from Strata's `terminal/` folder, with Strata's Python) |
 
 Run the tests:
 
