@@ -1429,7 +1429,7 @@ async function refreshSpeed() {
   $("sp-note").textContent = d.requests ? `${fmt(d.requests)} requests since ${new Date(d.first * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. In tokens per second, for each request on its own. Counts reads of ${fmt(d.least.read)}+ tokens and answers of ${d.least.write}+.`
     : "No timed requests in this period yet. Speeds are recorded from now on, for requests that go through the hub.";
   const peak = (label, p, verb) => el("div", { className: "tile" }, el("div", { className: "label" }, label), el("div", { className: "value" }, rate(p?.tok_s)),
-    el("div", { className: "sub" }, p ? `${verb} ${kTok(p.tokens)} tokens in a ${kTok(p.context)} context, ${p.open > 1 ? `${p.open} requests open` : "running alone"}. ${p.key}, ${new Date(p.t * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : "No data yet"));
+    el("div", { className: "sub" }, p ? `${verb} ${kTok(p.tokens)} tokens in a ${kTok(p.context)} context, ${p.open > 1 ? `${p.open} requests open` : "started alone"}. ${p.key}, ${new Date(p.t * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : "No data yet"));
   const avg = (label, x, what) => el("div", { className: "tile" }, el("div", { className: "label" }, label), el("div", { className: "value" }, rate(x.avg)), el("div", { className: "sub" }, `over ${fmt(x.count)} ${what}${x.count === 1 ? "" : "s"}`));
   const t = d.total;
   $("sp-tiles").replaceChildren(peak("Peak writing", t.write.peak, "Wrote"), avg("Average writing", t.write, "answer"), peak("Peak reading", t.read.peak, "Read"), avg("Average reading", t.read, "long read"));
