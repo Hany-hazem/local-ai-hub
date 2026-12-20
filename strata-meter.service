@@ -1,0 +1,14 @@
+[Unit]
+Description=Local AI Hub: local models per device, hub ports, layouts, API keys with token counts (dashboard :8181/meter)
+
+[Service]
+SuccessExitStatus=143 SIGTERM
+# Your Strata run config. Without it the hub works, but the AEGIS and Agentic modes are off.
+Environment="STRATA_METER_STRATA_CONFIG=%h/ai-models/strata-run-config.json"
+ExecStart=%h/.local/bin/uv run --script %h/ai-models/strata-meter/strata_meter.py
+Restart=on-failure
+# Models started by the hub live in this service's cgroup: a hub restart must not end them.
+KillMode=process
+
+[Install]
+WantedBy=default.target

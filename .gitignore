@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+meter-window/target/
+# old launcher for a retired LAYA copy on this PC
+start-laya.sh
+# never commit live data
+keys.json
+.env
+*.log

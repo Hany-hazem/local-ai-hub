@@ -1,0 +1,14 @@
+[package]
+name = "meter-window"
+version = "0.1.0"
+edition = "2021"
+description = "One small window for the Strata meter and AEGIS engine panel (system WebKitGTK, no browser)"
+
+[dependencies]
+tao = "0.34"
+wry = "0.53"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

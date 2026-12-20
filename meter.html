@@ -1,0 +1,1419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Hub</title>
+<style>
+  /* Local AI Hub: dense ops dashboard (UI/UX Pro Max: dark slate + status green, light mode supported) */
+  :root {
+    --bg: #f4f6f9; --card: #fff; --text: #0f172a; --muted: #526077; --line: #dfe4ec;
+    --accent: #15803d; --accent-text: #fff; --in: #15803d; --out: #b45309; --danger: #b91c1c;
+    --ok: #15803d; --warn-bg: #fff7e6; --warn-line: #e8c46a; --term-bg: #0f172a; --term-text: #d7e0ea;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a; --card: #1b2336; --text: #f1f5f9; --muted: #9aa8bc; --line: #2f3a50;
+      --accent: #22c55e; --accent-text: #052e16; --in: #22c55e; --out: #f59e0b; --danger: #f87171;
+      --ok: #4ade80; --warn-bg: #2b2414; --warn-line: #7a6326; --term-bg: #0b1120; --term-text: #cbd5e1;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .pill { font-size: 13px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.up { color: var(--ok); border-color: currentColor; }
+  .pill.down { color: var(--danger); border-color: currentColor; }
+  .urls { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .tile, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 13px; }
+  .tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card { padding: 18px; margin-bottom: 20px; overflow-x: auto; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text] { flex: 1 1 220px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+                     background: var(--bg); color: var(--text); font: inherit; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button { transition: background-color .15s, border-color .15s, opacity .15s; touch-action: manipulation; }
+  button:not(:disabled):hover { border-color: var(--muted); }
+  button.primary:not(:disabled):hover { filter: brightness(1.08); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .updated { color: var(--muted); font-size: 13px; }
+  .updated.stale { color: var(--danger); }
+  .busy { color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em; }
+  .busy:not(:empty)::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px;
+                              border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .busy:not(:empty)::before { animation: none; } button { transition: none; } }
+  .error { color: var(--danger); font-size: 13px; margin: 8px 0 0; min-height: 1em; }
+  .newkey { margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--warn-bg);
+            border: 1px solid var(--warn-line); }
+  .newkey[hidden] { display: none; }
+  .newkey .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  .newkey code { flex: 1 1 300px; word-break: break-all; padding: 6px 8px; background: var(--card);
+                 border-radius: 6px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  tr.revoked td { color: var(--muted); }
+  .tag { font-size: 12px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); margin-left: 6px; }
+  .bar { display: flex; height: 6px; width: 120px; border-radius: 3px; overflow: hidden; background: var(--line); }
+  .bar span:first-child { background: var(--in); } .bar span:last-child { background: var(--out); }
+  .legend { color: var(--muted); font-size: 12px; margin-top: 10px; display: flex; gap: 14px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  tfoot td, tr.total td { font-weight: 600; border-top: 2px solid var(--line); border-bottom: 0; }
+  #prices { display: block; }
+  .price-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .price-row > span { flex: 1 1 200px; padding-bottom: 8px; }
+  #prices button { margin-top: 10px; }
+  #prices label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); flex: 0 1 140px; }
+  #prices input { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 10px; }
+  .pager button { padding: 4px 12px; }
+  .pager button:disabled { opacity: .4; cursor: default; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .mode { text-align: left; padding: 12px 14px; border-radius: 10px; }
+  .mode strong { display: block; }
+  .mode.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .mode .sub { display: block; margin-top: 2px; }
+  #agentic-settings { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  #agentic-settings[hidden] { display: none; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+  .preset { text-align: left; padding: 10px 12px; border-radius: 10px; }
+  .preset strong { display: block; } .preset .sub { display: block; margin-top: 2px; }
+  .preset[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .custom-label { margin: 6px 0 8px; }
+  @media (max-width: 640px) { .presets { grid-template-columns: 1fr; } }
+  .setting { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .setting label { min-width: 70px; color: var(--muted); font-size: 13px; }
+  .setting input[type=range] { flex: 1 1 260px; accent-color: var(--accent); }
+  .setting output { min-width: 90px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: -6px 0 10px 82px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 6px 14px; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .fit { font-size: 13px; margin: 4px 0 10px; }
+  .fit.bad { color: var(--danger); } .fit.good { color: var(--ok); }
+  @media (max-width: 640px) { .modes { grid-template-columns: 1fr; } }
+  .engine-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .empty { color: var(--muted); padding: 18px 8px; }
+  .hub { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; }
+  @media (max-width: 900px) { .hub { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .hub { grid-template-columns: 1fr; } }
+  .zone { border: 1px dashed var(--line); border-radius: 10px; padding: 10px; min-height: 160px; transition: border-color .15s, background-color .15s; }
+  .zone h3 { font-size: 13px; margin: 0 0 2px; } .zone .sub { display: block; margin-bottom: 8px; }
+  .zone.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .zone.over.nofit { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+  .mem { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 4px 0 8px; display: flex; }
+  .mem span { background: var(--accent); } .mem span.want { background: var(--out); }
+  .mcard { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); cursor: grab; }
+  .mcard.locked, .mcard.none { cursor: default; opacity: .8; } .mcard.dragging { opacity: .4; }
+  .mcard strong { font-size: 13px; display: block; } .mcard .sub { margin: 0; }
+  .mcard select { margin-top: 6px; width: 100%; font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px;
+                  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .st { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--line); }
+  .st.up { background: var(--ok); } .st.starting { background: var(--out); }
+  @media (prefers-reduced-motion: reduce) { .zone { transition: none; } }
+  .ports td select, .ports td input[type=text], #port-add input, #port-add select { font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px;
+       border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .ports tr.over td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #port-add { margin-top: 10px; align-items: center; }
+  #port-add input[type=number] { width: 90px; }
+  .warn { color: var(--out); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 18px; overflow-x: auto; position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 10px 14px; min-height: 44px; color: var(--muted); white-space: nowrap; }
+  .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs button:not([aria-selected=true]):hover { color: var(--text); }
+  .panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  h3 { font-size: 13px; margin: 14px 0 8px; }
+  .row-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 14px; margin: 10px 0; }
+  .grid2 label, #settings > label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .grid2 input, .grid2 select, textarea { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; margin-top: 4px; }
+  fieldset.devs { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; } fieldset.devs label { margin-right: 14px; font-size: 13px; }
+  #add-model { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 6px; display: block; }
+  #add-model[hidden] { display: none; }
+  .files td { font-size: 13px; } .files td.path { color: var(--muted); max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .layout { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .layout.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .layout .chips { display: flex; flex-wrap: wrap; gap: 4px; } .chip { font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .layout .row-actions { margin: 4px 0 0; }
+  #save-layout { display: flex; gap: 8px; flex-wrap: wrap; } #save-layout input { flex: 1 1 220px; }
+  .results { margin: 6px 0 0; padding-left: 18px; font-size: 13px; } .results .bad { color: var(--danger); }
+  .mon-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .mon-head h2 { margin: 0; } .mon-head button { margin-left: auto; }
+  .gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin: 14px 0; }
+  .gauge { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .gauge .big { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gauge .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .gauge .kv span:nth-child(odd) { color: var(--muted); }
+  .gauge canvas { width: 100%; height: 44px; display: block; margin-top: 8px; }
+  .term-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 900px) { .term-grid { grid-template-columns: 1fr; } }
+  .term { background: var(--term-bg); color: var(--term-text); border-radius: 8px; padding: 10px 12px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+          overflow: auto; max-height: 360px; margin: 0; white-space: pre; }
+  .cpus { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; margin-top: 8px; } .cpus i { height: 18px; background: var(--line); border-radius: 2px; position: relative; overflow: hidden; }
+  .cpus i b { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
+  .set-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .set-row, .set-list li { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .set-list li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .set-label { color: var(--muted); font-size: 13px; }
+  .set-row input[type=text] { width: 100%; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .set-list code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .set-status { font-size: 12px; white-space: nowrap; } .set-status.ok { color: var(--ok); } .set-status.bad { color: var(--danger); }
+  .set-list li button, .set-row button { padding: 4px 10px; min-height: 32px; }
+  .set-add { display: flex; gap: 8px; margin-top: 10px; } .set-add input { flex: 1; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  @media (max-width: 640px) { .set-row { grid-template-columns: 1fr; gap: 4px; } }
+  .mcard .failed { color: var(--danger); font-size: 12px; margin: 4px 0 0; overflow-wrap: anywhere; }
+  .st.failed { background: var(--danger); }
+  .card-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .card-actions button { padding: 3px 10px; min-height: 30px; font-size: 13px; }
+  dialog#cfg-dlg { width: min(760px, 94vw); border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); padding: 16px 18px; }
+  dialog#cfg-dlg::backdrop { background: rgb(0 0 0 / .5); } #cfg-dlg .term { max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hint { font-size: 12px; color: var(--muted); }
+  #cfg-form, #bench-form { display: block; } #cfg-form .grid2, #bench-form .grid2 { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  #cfg-form .grid2[hidden] { display: none; } .grid2 label > input { flex: none; } #cfg-form details { margin: 8px 0; }
+  dialog#log-dlg { width: min(1000px, 94vw); border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); padding: 16px; }
+  dialog#log-dlg::backdrop { background: rgb(0 0 0 / .5); } #log-dlg .term { max-height: 70vh; margin-top: 10px; }
+  .pill.failed { color: var(--danger); border-color: var(--danger); }
+  #alerts { border: 1px solid var(--danger); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; display: flex; gap: 12px; align-items: flex-start; }
+  #alerts[hidden] { display: none; } #alerts ul { margin: 0; padding-left: 18px; flex: 1; font-size: 13px; } #alerts strong { color: var(--danger); }
+  a.button, label.button { display: inline-flex; align-items: center; padding: 7px 14px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; cursor: pointer; font-size: 14px; }
+  a.button:hover, label.button:hover { border-color: var(--accent); }
+  input.switch { width: 20px; height: 20px; accent-color: var(--accent); }
+  .url { display: flex; gap: 6px; align-items: center; margin-top: 3px; } .url code { font-size: 12px; color: var(--muted); }
+  .url button { padding: 1px 8px; min-height: 24px; font-size: 12px; }
+  .order { display: inline-flex; gap: 2px; margin-left: auto; } .order button { padding: 2px 8px; min-height: 28px; }
+  .layout input { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #b-rows tr.best td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  #b-rows .bar { display: block; height: 4px; border-radius: 2px; background: var(--accent); margin-top: 3px; opacity: .7; }
+  #b-rows .cfgs { font-size: 12px; color: var(--muted); } #b-rows td.err { color: var(--danger); font-size: 13px; }
+  #b-sweep[hidden], #b-device-l[hidden], #b-pause-l[hidden] { display: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 760px) { .tiles { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { .tiles { grid-template-columns: 1fr; } .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Local AI Hub</h1>
+    <span id="status" class="pill" role="status">checking…</span>
+    <span id="updated" class="updated"></span>
+  </header>
+  <p class="urls">Agents connect to <code id="lan">…</code> (OpenAI: add <code>/v1</code>) with their own key. On this PC, <code>http://127.0.0.1:8181</code>.</p>
+  <div id="alerts" role="alert" hidden></div>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="false" tabindex="-1">Overview</button>
+    <button type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false" tabindex="-1">Models</button>
+    <button type="button" role="tab" id="tab-ports" aria-controls="panel-ports" aria-selected="false" tabindex="-1">Ports</button>
+    <button type="button" role="tab" id="tab-layouts" aria-controls="panel-layouts" aria-selected="false" tabindex="-1">Layouts</button>
+    <button type="button" role="tab" id="tab-monitor" aria-controls="panel-monitor" aria-selected="false" tabindex="-1">Monitor</button>
+    <button type="button" role="tab" id="tab-bench" aria-controls="panel-bench" aria-selected="false" tabindex="-1">Benchmark</button>
+    <button type="button" role="tab" id="tab-usage" aria-controls="panel-usage" aria-selected="false" tabindex="-1">Keys & usage</button>
+    <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+  </nav>
+  <div class="panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" hidden>
+  <section class="tiles" aria-label="All keys together (Strata)">
+    <div class="tile"><div class="label">Requests</div><div class="value" id="t-req">–</div></div>
+    <div class="tile"><div class="label">Input tokens</div><div class="value" id="t-in">–</div></div>
+    <div class="tile"><div class="label">Output tokens</div><div class="value" id="t-out">–</div></div>
+    <div class="tile"><div class="label">Cost at cloud price, all models</div><div class="value" id="t-cost">–</div><div class="sub" id="t-cost-split"></div></div>
+  </section>
+  <section class="card" id="models-card" hidden>
+    <h2>Models</h2>
+    <p class="sub">Every model in the library, running ones first, with the device it is on right now. Strata's tokens are the total over all keys. LAYA returns scores, so its output tokens are zero. Costs use the rates in Keys &amp; usage → Cloud price; running locally costs $0.</p>
+    <table>
+      <thead><tr>
+        <th>Name</th><th>Status</th><th class="num">Input</th><th class="num">Output</th>
+        <th class="num">In cost</th><th class="num">Out cost</th><th class="num">Cost</th><th class="hide-sm">Last used</th>
+      </tr></thead>
+      <tbody id="models"></tbody>
+      <tfoot id="models-total"></tfoot>
+    </table>
+    <div class="legend"><span>Read from each server's /metrics every 5 s. These servers count tokens but not requests.</span></div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-models" aria-labelledby="tab-models" tabindex="0" hidden>
+  <section class="card" id="hub-card">
+    <h2>Models and devices</h2>
+    <p class="sub">Drag a model onto a card to run it there, or back to the library to stop it. Each model keeps its port, so apps need no change. Keyboard: use the menu on each model.</p>
+    <div class="hub" id="hub"></div>
+    <p class="busy" id="h-busy" role="status"></p>
+    <p class="error" id="h-err" role="alert"></p>
+  </section>
+  <section class="card" id="add-card">
+    <h2>Add model files</h2>
+    <p class="sub">Finds GGUF and Whisper files in the folders set in Settings, on any drive. Pick one to add it to the library; it gets its own internal port, and you can give it a hub port for apps.</p>
+    <div class="row-actions"><button type="button" class="primary" id="scan">Scan folders</button><span class="sub" id="scan-info"></span></div>
+    <table class="files"><thead><tr><th>File</th><th class="num">Size</th><th>Folder</th><th><span class="sr">Actions</span></th></tr></thead><tbody id="files"></tbody></table>
+    <form id="add-model" hidden>
+      <h3 id="am-title">Add model</h3>
+      <div class="grid2">
+        <label>Name<input id="am-name" type="text" maxlength="48" required></label>
+        <label>Kind<select id="am-kind"></select></label>
+        <label>Engine<select id="am-engine"><option value="llama">llama-server</option><option value="whisper">whisper-server</option></select></label>
+        <label>Context (tokens)<input id="am-ctx" type="number" min="256" max="1048576" value="8192"></label>
+        <label>GPU memory needed (MiB)<input id="am-vram" type="number" min="50" max="200000"></label>
+        <label>Vision/audio projector<select id="am-mmproj"></select></label>
+        <label>Hub port for apps (optional)<input id="am-port" type="number" min="1024" max="65535" placeholder="e.g. 8192"></label>
+        <label>Extra server flags<input id="am-args" type="text" placeholder="e.g. --jinja -t 8"></label>
+      </div>
+      <fieldset class="devs"><legend>Can run on</legend><span id="am-devices"></span></fieldset>
+      <p class="sub" id="am-path"></p>
+      <div class="row-actions"><button class="primary" type="submit" id="am-submit">Add to library</button><button type="button" id="am-cancel">Cancel</button></div>
+      <p class="error" id="am-err" role="alert"></p>
+    </form>
+  </section>
+  </div>
+  <dialog id="cfg-dlg" aria-labelledby="cfg-title">
+    <form id="cfg-form">
+      <div class="mon-head"><h2 id="cfg-title">Config</h2><span class="sub" id="cfg-state"></span></div>
+      <p class="sub">Empty means the engine's default. Changes apply when the model (re)starts.</p>
+      <div class="grid2" id="cfg-llama">
+        <label>Context, all slots (tokens)<input id="cfg-ctx" type="number" min="256" max="4194304" step="256"></label>
+        <label>Parallel slots<input id="cfg-parallel" type="number" min="1" max="64"><span class="hint" id="cfg-slot"></span></label>
+        <label>KV cache K type<select id="cfg-ctk"></select></label>
+        <label>KV cache V type<select id="cfg-ctv"></select><span class="hint">q8_0 halves KV memory, q4_0 quarters it; quantized V needs flash attention</span></label>
+        <label>Flash attention<select id="cfg-fa"><option value="">default</option><option>on</option><option>off</option><option>auto</option></select></label>
+        <label>GPU layers (on a GPU)<input id="cfg-ngl" type="number" min="0" max="999"><span class="hint">999 = all; fewer keeps the rest in RAM</span></label>
+        <label>Batch<input id="cfg-batch" type="number" min="32" max="65536"></label>
+        <label>Micro-batch<input id="cfg-ubatch" type="number" min="16" max="65536"></label>
+      </div>
+      <div class="grid2">
+        <label>CPU threads<input id="cfg-threads" type="number" min="1" max="64"></label>
+        <label>Other flags<input id="cfg-extra" type="text" spellcheck="false" placeholder="e.g. --jinja --mlock"></label>
+      </div>
+      <details><summary class="sub">Command it runs</summary><pre class="term" id="cfg-cmd"></pre></details>
+      <p class="error" id="cfg-err" role="alert"></p>
+      <div class="row-actions">
+        <button type="submit" class="primary" id="cfg-save-restart">Save and restart</button>
+        <button type="submit" id="cfg-save">Save</button>
+        <button type="button" id="cfg-bench">Benchmark settings…</button>
+        <button type="button" id="cfg-close">Close</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="log-dlg" aria-labelledby="log-title">
+    <div class="mon-head"><h2 id="log-title">Log</h2><button type="button" id="log-refresh">Refresh</button><button type="button" id="log-close">Close</button></div>
+    <pre class="term" id="log-text"></pre>
+  </dialog>
+  <div class="panel" role="tabpanel" id="panel-ports" aria-labelledby="tab-ports" tabindex="0" hidden>
+  <section class="card" id="ports-card">
+    <h2>Ports</h2>
+    <p class="sub">The addresses your apps call. Pick which model answers on each, or drop a model card on a row: the switch is instant and apps keep their settings.</p>
+    <table class="ports">
+      <thead><tr><th>Port</th><th>Name</th><th>Who can reach it</th><th>Key</th><th>Model</th><th>Status</th><th><span class="sr">Actions</span></th></tr></thead>
+      <tbody id="ports"></tbody>
+    </table>
+    <form id="port-add">
+      <label class="sr" for="pa-port">New port number</label><input id="pa-port" type="number" min="1024" max="65535" placeholder="Port" required>
+      <label class="sr" for="pa-name">Name</label><input id="pa-name" type="text" placeholder="Name, e.g. Voice" maxlength="40">
+      <label class="sr" for="pa-model">Model</label><select id="pa-model"></select>
+      <button class="primary" type="submit">Add port</button>
+    </form>
+    <p class="error" id="p-err" role="alert"></p>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-layouts" aria-labelledby="tab-layouts" tabindex="0" hidden>
+  <section class="card" id="layouts-card">
+    <h2>Layouts</h2>
+    <p class="sub">A layout is a saved setup: which models run on which card, which model each port serves, and Strata's context and slots. Apply one to switch everything at once.</p>
+    <div class="layouts" id="layouts"></div>
+    <form id="save-layout">
+      <label class="sr" for="ly-name">Layout name</label><input id="ly-name" type="text" maxlength="40" placeholder="Name, e.g. Voice + chat" required>
+      <label class="sr" for="ly-desc">Description</label><input id="ly-desc" type="text" maxlength="200" placeholder="What it is for (optional)">
+      <button class="primary" type="submit">Save current setup</button>
+    </form>
+    <p class="busy" id="ly-busy" role="status"></p>
+    <p class="error" id="ly-err" role="alert"></p>
+    <ul class="results" id="ly-results"></ul>
+  </section>
+  <section class="card" id="engine-card" hidden>
+    <h2>Strata settings and model switches</h2>
+    <div class="modes" id="modes" hidden role="group" aria-label="Engine mode">
+      <button type="button" class="mode" id="mode-aegis" aria-pressed="false"><strong>AEGIS mode</strong>
+        <span class="sub">Both judges on the RTX 3060: 8 slots × 6K context, q4 KV. Strata on the 4070 Ti: 16K context, 8 slots. Many small slots for 100+ browsers.</span></button>
+      <button type="button" class="mode" id="mode-agentic" aria-pressed="false"><strong>Agentic mode</strong>
+        <span class="sub">No judges (AEGIS pauses). Strata on the 4070 Ti with the context and slots you pick; the 3060 holds extra experts, so most of the model leaves RAM.</span></button>
+    </div>
+    <div id="agentic-settings" hidden>
+      <div class="presets" role="group" aria-label="Agentic presets">
+        <button type="button" class="preset" data-ctx="1048576" data-pslots="1" aria-pressed="false"><strong>Big context</strong>
+          <span class="sub">1M tokens, 1 slot, 3060 helper. ~24 GB RAM; prompts ~3,500 tok/s, answers ~100 tok/s.</span></button>
+        <button type="button" class="preset" data-ctx="524288" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
+          <span class="sub">512K tokens, 5 slots, 3060 helper. ~30 GB RAM; big prompts ~3,000 tok/s, ~70–100 tok/s in total with five at once.</span></button>
+      </div>
+      <p class="sub custom-label">Or set your own:</p>
+      <div class="setting"><label for="ctx">Context</label>
+        <input type="range" id="ctx" min="0" max="6" step="1" value="6" aria-describedby="fit">
+        <output id="ctx-out" for="ctx"></output></div>
+      <div class="ticks" aria-hidden="true"><span>64K</span><span>128K</span><span>256K</span><span>384K</span><span>512K</span><span>768K</span><span>1M</span></div>
+      <div class="setting"><label id="slots-label">Slots</label>
+        <div class="seg" role="group" aria-labelledby="slots-label"><button type="button" data-slots="1">1</button><button type="button" data-slots="2">2</button><button type="button" data-slots="3">3</button><button type="button" data-slots="4">4</button><button type="button" data-slots="5">5</button><button type="button" data-slots="6">6</button></div>
+        <span class="sub">requests at the same time; each slot has the full context</span></div>
+      <p class="fit" id="fit" aria-live="polite"></p>
+      <button type="button" class="primary" id="apply-agentic">Start Agentic mode</button>
+    </div>
+    <table><tbody id="engine"></tbody></table>
+    <div class="engine-actions"><button type="button" class="primary" id="start-all">Start all</button><button type="button" class="danger" id="stop-all">Stop all</button></div>
+    <p class="busy" id="e-busy" role="status"></p>
+    <p class="error" id="e-err" role="alert"></p>
+    <div class="legend"><span>Start runs that port's model (on the device picked above); Stop ends the server. Strata takes about a minute to load.</span></div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor" tabindex="0" hidden>
+  <section class="card" id="mon-card">
+    <div class="mon-head"><h2>Live monitor</h2>
+      <span id="mon-state" class="pill" role="status">connecting…</span>
+      <button type="button" id="mon-pause" aria-pressed="false">Pause</button></div>
+    <div class="gauges" id="gauges"></div>
+    <h3>Model processes</h3>
+    <table><thead><tr><th>Model</th><th>PID</th><th>Process</th><th class="num">CPU</th><th class="num">RAM</th><th class="num">GPU memory</th><th class="num hide-sm">Threads</th></tr></thead><tbody id="procs"></tbody></table>
+    <div class="term-grid">
+      <div><h3>nvtop <span class="sub">(nvtop -s)</span></h3><pre class="term" id="nvtop" aria-live="off"></pre></div>
+      <div><h3>top <span class="sub">(top -b, model PIDs)</span></h3><pre class="term" id="top" aria-live="off"></pre></div>
+    </div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-bench" aria-labelledby="tab-bench" tabindex="0" hidden>
+  <section class="card">
+    <h2>Benchmark and optimize</h2>
+    <p class="sub">Starts a test copy of the model with each group of settings, measures it with your kind of work, then stops it. Your running models are not touched unless you tick "pause". Pick the winner and press "Use these".</p>
+    <form id="bench-form">
+      <div class="grid2">
+        <label>Model<select id="b-model"></select></label>
+        <label>How<select id="b-mode"><option value="spawn">Try settings (test copy)</option><option value="live">Measure it as it runs now</option></select></label>
+        <label id="b-device-l">Device<select id="b-device"></select></label>
+        <label>Work like<select id="b-preset">
+          <option value="chat">Chat: 512-token question, 256-token answer</option>
+          <option value="doc">Long document: 8K tokens in, 128 out</option>
+          <option value="users">Many users: 8 chats at once</option>
+          <option value="judge">Judge: 1.5K tokens in, 16 out, 8 at once</option>
+          <option value="agent">Agent: 32K tokens in, 256 out</option>
+          <option value="custom">Custom</option></select></label>
+      </div>
+      <div class="grid2">
+        <label>Prompt tokens<input id="b-prompt" type="number" min="16" max="131072" value="512"></label>
+        <label>Tokens to generate<input id="b-gen" type="number" min="0" max="4096" value="256"></label>
+        <label>Requests at once<input id="b-conc" type="number" min="1" max="64" value="1"></label>
+        <label>Rounds<input id="b-reps" type="number" min="1" max="10" value="2"></label>
+      </div>
+      <fieldset class="devs" id="b-sweep"><legend>Settings to try (comma-separated; empty = keep the current value). Every combination is run, current settings first.</legend>
+        <div class="grid2">
+          <label>KV cache type (K and V)<input id="sw-kv" type="text" placeholder="f16, q8_0, q4_0"></label>
+          <label>Parallel slots<input id="sw-parallel" type="text" placeholder="1, 4, 8"></label>
+          <label>Context, all slots<input id="sw-ctx" type="text" placeholder="16384, 49152"></label>
+          <label>GPU layers<input id="sw-ngl" type="text" placeholder="999, 30"></label>
+          <label>Flash attention<input id="sw-fa" type="text" placeholder="on, off"></label>
+          <label>Micro-batch<input id="sw-ubatch" type="text" placeholder="512, 1024"></label>
+          <label>CPU threads<input id="sw-threads" type="text" placeholder="8, 12"></label>
+        </div>
+        <p class="sub" id="b-count"></p>
+      </fieldset>
+      <label class="sub" id="b-pause-l"><input type="checkbox" id="b-pause"> Pause the running copy during the test (frees its memory; it starts again after)</label>
+      <div class="row-actions"><button type="submit" class="primary" id="b-start">Start benchmark</button>
+        <button type="button" class="danger" id="b-cancel" hidden>Cancel</button><span class="sub" id="b-state" role="status"></span></div>
+      <p class="error" id="b-err" role="alert"></p>
+    </form>
+  </section>
+  <section class="card" id="b-results-card" hidden>
+    <div class="mon-head"><h2 id="b-results-title">Results</h2>
+      <label class="sub">Best for <select id="b-goal">
+        <option value="tg">fastest answer (tokens/s per request)</option><option value="throughput">most total throughput</option>
+        <option value="pp">fastest prompt reading</option><option value="latency">shortest wait per request</option><option value="mem">least memory</option></select></label></div>
+    <div class="table-wrap"><table><thead><tr><th>Settings</th><th class="num">Load</th><th class="num">Reading t/s</th><th class="num">Answer t/s</th>
+      <th class="num">Total t/s</th><th class="num">Wait</th><th class="num">GPU</th><th class="num">RAM</th><th></th></tr></thead><tbody id="b-rows"></tbody></table></div>
+    <details><summary class="sub">Run log</summary><pre class="term" id="b-log"></pre></details>
+  </section>
+  <section class="card">
+    <h2>Earlier runs</h2>
+    <ul class="set-list" id="b-history"></ul>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-usage" aria-labelledby="tab-usage" tabindex="0" hidden>
+  <section class="card">
+    <h2>For your AI agents</h2>
+    <p class="sub">Give an agent this address and its key. It lists every port, the model answering on it, how to call it (with examples), live status, context sizes and devices, and the agent's own usage. Read-only: agents cannot change anything.</p>
+    <div class="set-list">
+      <div class="set-row"><span class="set-label">Guide (Markdown)</span><code id="cat-md"></code><button type="button" data-copy="cat-md">Copy</button></div>
+      <div class="set-row"><span class="set-label">Same as JSON</span><code id="cat-json"></code><button type="button" data-copy="cat-json">Copy</button></div>
+      <div class="set-row"><span class="set-label">Prompt to paste</span><code id="cat-prompt"></code><button type="button" data-copy="cat-prompt">Copy</button></div>
+    </div>
+    <details id="cat-details"><summary class="sub">Preview what agents see</summary><pre class="term" id="cat-preview" style="white-space:pre-wrap;max-height:480px"></pre></details>
+  </section>
+  <section class="card">
+    <h2>New key</h2>
+    <form id="create">
+      <label class="sr" for="name">Agent name</label>
+      <input id="name" type="text" placeholder="Agent name, e.g. hermes" maxlength="40" autocomplete="off" required>
+      <button class="primary" type="submit">Create key</button>
+    </form>
+    <p class="error" id="err" role="alert"></p>
+    <div class="newkey" id="newkey" hidden aria-live="polite">
+      <strong id="newkey-title"></strong> Copy it now: it is shown only once.
+      <div class="row"><code id="newkey-value"></code><button type="button" id="copy">Copy</button><button type="button" id="dismiss">Done</button></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Usage per key</h2>
+    <table>
+      <thead><tr>
+        <th>Name</th><th class="hide-sm">Key</th><th class="num">Requests</th><th class="num">Input</th>
+        <th class="num">Output</th><th class="num">In cost</th><th class="num">Out cost</th><th class="num">Cost</th><th class="hide-sm">Share</th><th class="hide-sm">Last used</th><th><span class="sr">Actions</span></th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="11" class="empty">Loading…</td></tr></tbody>
+      <tfoot id="keys-total"></tfoot>
+    </table>
+    <div class="legend"><span><i class="dot" style="background:var(--in)"></i>input</span><span><i class="dot" style="background:var(--out)"></i>output</span><span>Share: of all tokens. Refreshes every 3 s.</span></div>
+  </section>
+  <section class="card">
+    <h2>Recent requests</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Key</th><th class="num">Input</th><th class="num">Output</th><th class="num">In cost</th><th class="num">Out cost</th><th class="num">Cost</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+    <div class="pager"><button type="button" id="r-prev" aria-label="Newer requests">‹ Newer</button>
+      <span id="r-page" class="sub" aria-live="polite"></span>
+      <button type="button" id="r-next" aria-label="Older requests">Older ›</button></div>
+  </section>
+  <section class="card">
+    <h2>Cloud price</h2>
+    <form id="prices">
+      <div class="price-row"><span>Strata · Qwen4-35B-A3B</span>
+        <label>In $/1M <input id="p-in" type="number" min="0" step="any" required aria-label="Strata input price, US$ per 1M tokens"></label>
+        <label>Out $/1M <input id="p-out" type="number" min="0" step="any" required aria-label="Strata output price, US$ per 1M tokens"></label></div>
+      <div id="model-prices"></div>
+      <button type="submit">Save prices</button>
+    </form>
+    <p class="error" id="p-err" role="alert"></p>
+    <div class="legend"><span>Strata itself costs nothing to run per token; this prices the tokens as a cloud API would. Defaults (Dec 2026): Qwen4-35B-A3B $0.06 / $0.36 (price aggregators); Nemotron 3.5 Content Safety $0.20 / $0.20 (OpenRouter); Qwen3Guard-Gen-4B has no per-token price anywhere, so $0.05 / $0.40, the 8B's price (Requesty); Alibaba bills the 4B per call, $8 per 10,000.</span></div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" tabindex="0" hidden>
+  <section class="card" id="settings-card">
+    <h2>Model folders</h2>
+    <p class="sub">Where Models → Scan looks for GGUF and Whisper files. Any drive works; a folder on a drive that is not mounted is skipped.</p>
+    <ul class="set-list" id="st-folders" aria-label="Model folders"></ul>
+    <form class="set-add" id="st-add-folder">
+      <label class="sr" for="st-new-folder">Folder to add</label>
+      <input id="st-new-folder" type="text" placeholder="/run/media/you/drive/models" spellcheck="false" required>
+      <button type="submit">Add folder</button>
+    </form>
+    <p class="error" id="st-folder-err" role="alert"></p>
+  </section>
+  <section class="card">
+    <h2>Engines</h2>
+    <p class="sub">The programs the hub starts models with. Changes are saved when you leave the field.</p>
+    <div class="set-list" id="st-engines"></div>
+  </section>
+  <section class="card">
+    <h2>Monitor</h2>
+    <div class="set-row"><span class="set-label" id="st-mon-label">Update every</span>
+      <div class="seg" role="group" aria-labelledby="st-mon-label" id="st-mon"></div>
+      <span class="sub set-status" id="st-mon-ok" role="status"></span></div>
+  </section>
+  <section class="card">
+    <h2>When a model stops on its own</h2>
+    <div class="set-list">
+      <div class="set-row"><label class="set-label" for="st-alerts">Desktop alert</label>
+        <span class="sub">A notification with the reason, and a banner on this page.</span><input type="checkbox" id="st-alerts" class="switch"></div>
+      <div class="set-row"><label class="set-label" for="st-restart">Restart it</label>
+        <span class="sub">Start it again on the same device, at most 3 times in 10 minutes.</span><input type="checkbox" id="st-restart" class="switch"></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Backup</h2>
+    <p class="sub">One file with the model library, ports, devices, layouts, settings and prices. API keys are not in it.</p>
+    <div class="row-actions">
+      <a class="button" href="/meter/api/backup" download>Download backup</a>
+      <label class="button" for="st-restore-file">Restore from file…</label>
+      <input type="file" id="st-restore-file" accept="application/json,.json" class="sr">
+      <span class="sub set-status" id="st-backup-msg" role="status"></span>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Files</h2>
+    <div class="set-list">
+      <div class="set-row"><span class="set-label">Model library</span><code>~/.config/ai-hub/models.json</code></div>
+      <div class="set-row"><span class="set-label">Layouts</span><code>~/.config/ai-hub/layouts.json</code></div>
+      <div class="set-row"><span class="set-label">Settings</span><code>~/.config/ai-hub/settings.json</code></div>
+      <div class="set-row"><span class="set-label">Keys and usage</span><code>~/.local/state/strata-meter/</code></div>
+    </div>
+  </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString();
+const ago = t => {
+  if (!t) return "never";
+  const s = Math.max(0, Date.now() / 1000 - t);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return new Date(t * 1000).toLocaleDateString();
+};
+const cost = (i, o, p) => [i * p.input_per_m / 1e6, o * p.output_per_m / 1e6];
+const usd = v => "$" + (v === 0 ? "0" : v >= 0.01 ? v.toFixed(v >= 100 ? 0 : 2) : v.toFixed(6));
+const costCells = (i, o, p) => { const [a, b] = cost(i, o, p); return [usd(a), usd(b), usd(a + b)].map(t => el("td", { className: "num" }, t)); };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+let lastOk = 0, busy = "";   // busy: what an engine action is doing; its buttons wait until it ends
+const markStale = () => { $("updated").className = "updated stale"; $("updated").textContent = lastOk ? `stale: last update ${ago(lastOk / 1000)}` : "no data yet"; };
+setInterval(() => { if (lastOk && Date.now() - lastOk > 10000) markStale(); }, 1000);
+async function act(label, fn) {   // one engine action at a time, with visible progress
+  busy = label; $("e-busy").textContent = label; $("engine-card").setAttribute("aria-busy", "true"); lockEngine();
+  try { await fn(); } catch { $("e-err").textContent = "The meter did not answer."; }
+  busy = ""; $("e-busy").textContent = ""; $("engine-card").removeAttribute("aria-busy"); refresh();
+}
+function lockEngine() { for (const b of $("engine-card").querySelectorAll("button")) b.disabled = !!busy || b.dataset.same === "1"; }
+$("lan").textContent = "http://" + (location.hostname === "localhost" || location.hostname === "127.0.0.1" ? "<this PC's LAN address>" : location.hostname) + ":8181";
+
+let lastState = null, pricesDrawn = "";
+function drawCatalogUrls(s) {
+  const base = (s.lan_url || "http://127.0.0.1:8181").replace(/\/$/, "");
+  $("cat-md").textContent = base + "/v1/hub.md"; $("cat-json").textContent = base + "/v1/hub";
+  $("cat-prompt").textContent = `Read ${base}/v1/hub.md with header "Authorization: Bearer <your key>" to learn which local AI models and ports you can use on my PC, then use them for my tasks.`;
+}
+for (const b of document.querySelectorAll("[data-copy]")) b.onclick = async () => {
+  try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select it"; }
+  setTimeout(() => b.textContent = "Copy", 1500);
+};
+$("cat-details").ontoggle = async () => { if ($("cat-details").open) $("cat-preview").textContent = await (await fetch("/meter/api/catalog.md")).text(); };
+async function refresh() {
+  let s;
+  try { s = await (await fetch("/meter/api/state")).json(); }
+  catch { $("status").textContent = "meter unreachable"; $("status").className = "pill down"; markStale(); return; }
+  lastState = s; drawCatalogUrls(s); lastOk = Date.now(); $("updated").className = "updated"; $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  $("status").textContent = s.strata_up ? "Strata online" : "Strata offline";
+  $("status").className = "pill " + (s.strata_up ? "up" : "down");
+  if (s.lan_url) $("lan").textContent = s.lan_url;
+  const tot = s.keys.reduce((a, k) => [a[0] + k.requests, a[1] + k.input_tokens, a[2] + k.output_tokens], [0, 0, 0]);
+  $("t-req").textContent = fmt(tot[0]); $("t-in").textContent = fmt(tot[1]); $("t-out").textContent = fmt(tot[2]);
+  const mp = m => m.key === "strata" ? s.prices : s.prices.models[m.key] || { input_per_m: 0, output_per_m: 0 };
+  const mc = s.models.reduce((a, m) => { const [i, o] = cost(m.input_tokens, m.output_tokens, mp(m)); return [a[0] + i, a[1] + o]; }, [0, 0]);
+  const [ki, ko] = cost(tot[1], tot[2], s.prices), ci = ki + mc[0], co = ko + mc[1];
+  $("t-cost").textContent = usd(ci + co); $("t-cost-split").textContent = `in ${usd(ci)} · out ${usd(co)}`;
+  $("keys-total").replaceChildren(el("tr", { className: "total" }, el("td", {}, "All keys"), el("td", { className: "hide-sm" }),
+    el("td", { className: "num" }, fmt(tot[0])), el("td", { className: "num" }, fmt(tot[1])), el("td", { className: "num" }, fmt(tot[2])),
+    ...costCells(tot[1], tot[2], s.prices), el("td", { className: "hide-sm" }), el("td", { className: "hide-sm" }), el("td")));
+  lastRecent = s.recent; showRecent(s.prices);
+  // Only when a price or model changed: WebKit never frees replaced inputs, so redrawing them every 3 s leaked ~1.5 GB a day.
+  const priceKey = JSON.stringify([s.prices, s.models.map(m => [m.key, m.name])]);
+  if (priceKey !== pricesDrawn && document.activeElement?.form !== $("prices")) {  // not while the person is typing a price
+    pricesDrawn = priceKey;
+    $("p-in").value = s.prices.input_per_m; $("p-out").value = s.prices.output_per_m;
+    const inp = (m, k) => { const i = el("input", { type: "number", min: "0", step: "any", required: true, value: mp(m)[k],
+      ariaLabel: `${m.name} ${k.startsWith("in") ? "input" : "output"} price, US$ per 1M tokens` }); Object.assign(i.dataset, { name: m.key, k }); return i; };
+    $("model-prices").replaceChildren(...s.models.map(m => el("div", { className: "price-row" }, el("span", {}, m.name),
+      el("label", {}, "In $/1M ", inp(m, "input_per_m")), el("label", {}, "Out $/1M ", inp(m, "output_per_m")))));
+  }
+  $("engine-card").hidden = !s.control;
+  showModes(s);
+  const sm = s.mode?.mode === "agentic" ? s.mode.agentic : { ctx: 16384, slots: 8 };
+  engineList = [{ name: `Strata · Qwen4-35B-A3B · ${kLabel(sm.ctx)} × ${sm.slots}`, port: s.strata_port, up: s.strata_up, starting: s.strata_starting, active: 0 }, ...s.models];
+  $("engine").replaceChildren(...engineList.map(m => {
+    const state = m.up ? (m.active ? `busy · ${m.active}` : "running") : m.starting ? "starting…" : "stopped";
+    return el("tr", {}, el("td", {}, m.name, el("div", { className: "sub" }, "127.0.0.1:" + m.port)),
+      el("td", {}, el("span", { className: "pill " + (m.up ? "up" : m.starting ? "" : "down") }, state)),
+      el("td", { className: "num" }, m.up || m.starting
+        ? el("button", { type: "button", className: "danger", textContent: "Stop", ariaLabel: "Stop " + m.name, onclick: () => engine([m], "stop") })
+        : el("button", { type: "button", textContent: "Start", ariaLabel: "Start " + m.name, onclick: () => engine([m], "start") })));
+  }));
+  lockEngine();
+  const all = tot[1] + tot[2] || 1;
+  const rows = s.keys.sort((a, b) => (b.active - a.active) || (b.input_tokens + b.output_tokens) - (a.input_tokens + a.output_tokens))
+    .map(k => {
+      const name = el("td", {}, k.name);
+      if (!k.active) name.append(el("span", { className: "tag" }, "revoked"));
+      const bar = el("div", { className: "bar", title: `${Math.round(100 * (k.input_tokens + k.output_tokens) / all)}% of all tokens` },
+        el("span", { style: `width:${120 * k.input_tokens / all}px` }), el("span", { style: `width:${120 * k.output_tokens / all}px` }));
+      const act = el("td");
+      if (k.active) act.append(el("button", { className: "danger", type: "button", textContent: "Revoke",
+        ariaLabel: "Revoke " + k.name, onclick: () => revoke(k.name) }));
+      return el("tr", { className: k.active ? "" : "revoked" }, name,
+        el("td", { className: "hide-sm" }, el("code", {}, k.hint || "–")),
+        el("td", { className: "num" }, fmt(k.requests)), el("td", { className: "num" }, fmt(k.input_tokens)),
+        el("td", { className: "num" }, fmt(k.output_tokens)), ...costCells(k.input_tokens, k.output_tokens, s.prices),
+        el("td", { className: "hide-sm" }, bar),
+        el("td", { className: "hide-sm" }, ago(k.last_used)), act);
+    });
+  $("models-card").hidden = !s.overview.length;
+  const num = v => v == null ? el("td", { className: "num sub" }, "–") : el("td", { className: "num" }, fmt(v));
+  $("models").replaceChildren(...s.overview.map(m => el("tr", {},
+    el("td", {}, m.name, el("div", { className: "sub" }, where(m)),
+      m.classifications == null ? "" : el("div", {className:"sub"}, fmt(m.classifications) + " decisions · no generated tokens")),
+    el("td", {}, (f => f ? el("span", { className: "pill failed", title: f }, "failed to start") : el("span", { className: "pill " + (m.up ? "up" : m.proc_up ? "" : "down") },
+      m.up ? (m.active ? `busy · ${m.active}` : "running") : m.proc_up || m.starting ? "loading…" : "stopped"))(hub?.models.find(x => x.id === m.key)?.failed)),
+    num(m.input_tokens), num(m.output_tokens),
+    ...(m.input_tokens == null ? [0, 0, 0].map(() => el("td", { className: "num sub" }, "–")) : costCells(m.input_tokens, m.output_tokens, mp(m))),
+    el("td", { className: "hide-sm" }, m.input_tokens == null ? "no token meter" : ago(m.last_used)))));
+  const mt = s.overview.reduce((a, m) => [a[0] + (m.input_tokens ?? 0), a[1] + (m.output_tokens ?? 0)], [0, 0]);
+  const running = s.overview.filter(m => m.up || m.proc_up).length;
+  $("models-total").replaceChildren(el("tr", { className: "total" }, el("td", {}, `All models · ${running} running`), el("td"),
+    el("td", { className: "num" }, fmt(mt[0])), el("td", { className: "num" }, fmt(mt[1])),
+    ...[usd(ci), usd(co), usd(ci + co)].map(t => el("td", { className: "num" }, t)), el("td", { className: "hide-sm" })));
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colSpan: 11, className: "empty" }, "No keys yet. Create one above."))]));
+}
+
+// Where a model runs right now, from its processes' GPU memory (nvidia-smi), so it follows the model as it loads or moves
+const DEVNAME = { "4070": "RTX 4070 Ti", "3060": "RTX 3060", cpu: "CPU" };
+function where(m) {
+  const gpu = Object.entries(m.use || {}).map(([k, v]) => `${DEVNAME[k] || k} ${(v / 1024).toFixed(1)} GB`);
+  const on = gpu.length ? gpu.join(" + ") : m.proc_up ? "CPU" : "not running";
+  const hp = (hub?.ports || []).filter(p => p.model === m.key).map(p => ":" + p.port);  // the ports apps call
+  return [on, ...(hp.length ? hp : m.port ? [":" + m.port] : [])].join(" · ");  // Kokoro has a socket, not a port
+}
+let lastRecent = [], recentPage = 0, lastPrices;
+const PER_PAGE = 5;
+function showRecent(prices = lastPrices) {
+  lastPrices = prices;
+  const pages = Math.max(1, Math.ceil(lastRecent.length / PER_PAGE));
+  recentPage = Math.min(recentPage, pages - 1);
+  const shown = lastRecent.slice(recentPage * PER_PAGE, (recentPage + 1) * PER_PAGE);
+  $("r-page").textContent = lastRecent.length ? `Page ${recentPage + 1} of ${pages} · last ${lastRecent.length}, newest first` : "";
+  $("r-prev").disabled = recentPage === 0; $("r-next").disabled = recentPage >= pages - 1;
+  $("recent").replaceChildren(...(shown.length ? shown.map(r => el("tr", {},
+    el("td", {}, new Date(r.t * 1000).toLocaleTimeString()), el("td", {}, r.key),
+    el("td", { className: "num" }, fmt(r.in)), el("td", { className: "num" }, fmt(r.out)), ...costCells(r.in, r.out, prices)))
+    : [el("tr", {}, el("td", { colSpan: 7, className: "empty" }, "No requests yet."))]));
+}
+$("r-prev").onclick = () => { recentPage--; showRecent(); };
+$("r-next").onclick = () => { recentPage++; showRecent(); };
+
+$("create").onsubmit = async e => {
+  e.preventDefault();
+  $("err").textContent = "";
+  const name = $("name").value.trim();
+  const r = await fetch("/meter/api/keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  const j = await r.json();
+  if (!r.ok) { $("err").textContent = j.error; return; }
+  $("newkey-title").textContent = `Key for ${name}.`;
+  $("newkey-value").textContent = j.key;
+  $("newkey").hidden = false; $("copy").textContent = "Copy"; $("name").value = "";
+  refresh();
+};
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("newkey-value").textContent); $("copy").textContent = "Copied"; }
+  catch { getSelection().selectAllChildren($("newkey-value")); $("copy").textContent = "Press Ctrl+C"; }
+};
+$("dismiss").onclick = () => { $("newkey").hidden = true; $("newkey-value").textContent = ""; };
+
+$("prices").onsubmit = async e => {
+  e.preventDefault(); $("p-err").textContent = "";
+  const r = await fetch("/meter/api/prices", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ input_per_m: $("p-in").value, output_per_m: $("p-out").value,
+      models: [...$("model-prices").querySelectorAll("input")].reduce((a, i) => ((a[i.dataset.name] ??= {})[i.dataset.k] = i.value, a), {}) }) });
+  if (!r.ok) { $("p-err").textContent = (await r.json()).error; return; }
+  document.activeElement.blur(); refresh();
+};
+
+let engineList = [], modeState, pick;   // pick: the Agentic settings being chosen on the page
+const GB = 2 ** 30, kLabel = c => c >= 1048576 ? "1M" : (c / 1024) + "K";
+function showModes(s) {
+  modeState = s;
+  $("modes").hidden = !s.modes;
+  if (!s.modes) return;
+  pick ??= { ...s.mode.agentic };
+  const m = s.mode.mode;
+  $("mode-aegis").classList.toggle("on", m === "aegis"); $("mode-aegis").setAttribute("aria-pressed", m === "aegis");
+  $("mode-agentic").classList.toggle("on", m === "agentic"); $("mode-agentic").setAttribute("aria-pressed", m === "agentic");
+  $("agentic-settings").hidden = m !== "agentic" && !showSettings;
+  drawPick();
+}
+let showSettings = false;
+function drawPick() {
+  const s = modeState; if (!s || !pick) return;
+  $("ctx").value = s.contexts.indexOf(pick.ctx);
+  $("ctx-out").textContent = kLabel(pick.ctx) + " tokens";
+  for (const b of document.querySelectorAll("[data-slots]")) b.setAttribute("aria-pressed", +b.dataset.slots === pick.slots);
+  for (const b of document.querySelectorAll(".preset")) b.setAttribute("aria-pressed", +b.dataset.ctx === pick.ctx && +b.dataset.pslots === pick.slots);
+  // Besides its context, Strata keeps ~12 GB in RAM: experts neither card holds, up to 4 GB of idle chats, and its own working memory
+  // (20 Dec 2026, 512K x 5). 4 GB stay for the desktop.
+  const need = pick.ctx * (pick.slots + 1) * s.kv_bytes_per_token, rest = (pick.slots === 1 ? 8 : 12) * GB;
+  const room = s.ram_total - s.ram_others - rest - 4 * GB, fits = need <= room;
+  $("fit").className = "fit " + (fits ? "good" : "bad");
+  $("fit").textContent = `Context memory ${(need / GB).toFixed(1)} GB (${kLabel(pick.ctx)} × ${pick.slots} slot${pick.slots > 1 ? "s" : ""}, plus one Strata keeps for itself), ` +
+    `room for it ${(Math.max(0, room) / GB).toFixed(1)} GB of RAM. ` + (fits ? "Fits." : "Too big: pick a smaller context or fewer slots.") +
+    (fits && pick.slots > 1 && pick.ctx > 524288 ? " Big prompts will read slowly at this size (1M × 2 measured ~1,600 tok/s against ~3,500–3,900 at 1M × 1 or 512K × 2)." : "");
+  const same = s.mode.mode === "agentic" && s.mode.agentic.ctx === pick.ctx && s.mode.agentic.slots === pick.slots;
+  $("apply-agentic").textContent = s.mode.mode === "agentic" ? (same ? "Running with these settings" : "Restart Strata with these settings") : "Start Agentic mode";
+  $("apply-agentic").dataset.same = same ? "1" : ""; $("apply-agentic").disabled = same || !!busy;
+}
+$("ctx").oninput = () => { pick.ctx = modeState.contexts[+$("ctx").value]; drawPick(); };
+for (const b of document.querySelectorAll("[data-slots]")) b.onclick = () => { pick.slots = +b.dataset.slots; drawPick(); };
+for (const b of document.querySelectorAll(".preset")) b.onclick = () => { pick = { ctx: +b.dataset.ctx, slots: +b.dataset.pslots }; drawPick(); };
+$("mode-agentic").onclick = () => { showSettings = true; $("agentic-settings").hidden = false; drawPick(); };
+$("mode-aegis").onclick = () => switchMode({ mode: "aegis" },
+  "Switch to AEGIS mode? Strata restarts at 16K context with 8 slots and the judges at 8×6K (about a minute). Requests in progress are cut off.");
+$("apply-agentic").onclick = () => {
+  if ($("fit").classList.contains("bad") && !confirm("This setting looks too big for the free RAM; the PC may swap and slow down. Start anyway?")) return;
+  switchMode({ mode: "agentic", ...pick }, `Start Agentic mode with ${kLabel(pick.ctx)} context and ${pick.slots} slot(s)? The judges stop (AEGIS pauses) and Strata restarts (about a minute). Requests in progress are cut off.`);
+};
+async function switchMode(body, question) {
+  $("e-err").textContent = "";
+  if (body.mode === modeState.mode.mode && body.mode === "aegis" && modeState.strata_up) return;
+  if (!confirm(question)) return;
+  showSettings = false;
+  await act(body.mode === "aegis" ? "Switching to AEGIS mode: stopping Strata, starting the judges…" : "Switching to Agentic mode: stopping the judges and Strata…", async () => {
+    const r = await fetch("/meter/api/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) $("e-err").textContent = (await r.json()).error;
+  });
+}
+async function engine(list, action) {
+  $("e-err").textContent = "";
+  if (!list.length) return;
+  if (action === "stop" && !confirm(`Stop ${list.map(m => m.name).join(", ")}? Requests in progress are cut off.`)) return;
+  for (const m of list) await act(`${action === "stop" ? "Stopping" : "Starting"} ${m.name.split(" · ")[0]}${m.name.includes("Judge") ? " " + m.name.split(" · ")[1] : ""}…`, async () => {
+    const r = await fetch("/meter/api/engine/" + m.port, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    if (!r.ok) $("e-err").textContent = (await r.json()).error;
+  });
+}
+$("start-all").onclick = () => engine(engineList.filter(m => !m.up && !m.starting), "start");
+$("stop-all").onclick = () => engine(engineList.filter(m => m.up || m.starting), "stop");
+
+async function revoke(name) {
+  if (!confirm(`Revoke the key for ${name}? Agents using it stop working at once. Its usage stays listed.`)) return;
+  const r = await fetch("/meter/api/keys/" + encodeURIComponent(name), { method: "DELETE" });
+  if (!r.ok) $("err").textContent = (await r.json()).error;
+  refresh();
+}
+
+// ---- Models and devices (AI hub) ----
+let hub = null, dragId = null;
+const moving = new Map();   // model id -> what it is doing; other models stay free to move meanwhile
+function showMoving() { $("h-busy").textContent = [...moving.values()].join(" · "); drawHub(); }
+async function postPlace(id, device) {
+  const r = await fetch("/meter/api/hub/place", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, device }) });
+  return r.ok ? "" : (await r.json()).error || "Failed.";
+}
+const KIND = { language: "Language", judge: "Judge", decision: "Decision", "voice out": "Speech out", "voice in": "Speech in", embeddings: "Embeddings" };
+const gb = mib => (mib / 1024).toFixed(mib >= 10240 ? 0 : 1) + " GB";
+async function place(id, device) {
+  const m = hub.models.find(x => x.id === id), where = device ? hub.devices.find(d => d.id === device).name : "the library";
+  if (!m || (m.up ? m.device : null) === device) return;
+  if (moving.has(id)) return;
+  if (m.up && !confirm(`${device ? "Move" : "Stop"} ${m.name}? It restarts, and requests it is answering now are cut off.`)) return;
+  moving.set(id, `${device ? "Starting" : "Stopping"} ${m.name}${device ? " on " + where : ""}…`); $("h-err").textContent = ""; showMoving();
+  let err = "";
+  try { err = await postPlace(id, device); } catch { err = "The hub did not answer."; }
+  if (err) $("h-err").textContent = err;
+  moving.delete(id); showMoving(); refreshHub();
+}
+async function restartModel(m) {
+  if (!confirm(`Restart ${m.name}? Requests it is answering now are cut off.`)) return;
+  return restartModelNow(m);
+}
+async function restartModelNow(m) {
+  if (moving.has(m.id)) return;
+  moving.set(m.id, `Restarting ${m.name}…`); $("h-err").textContent = ""; showMoving();
+  let err = "";
+  try { await postPlace(m.id, null); err = await postPlace(m.id, m.device); } catch { err = "The hub did not answer."; }
+  if (err) $("h-err").textContent = err;
+  moving.delete(m.id); showMoving(); refreshHub();
+}
+function fitsOn(m, d) {
+  if (!m.devices.includes(d.id)) return false;
+  return d.total - d.used >= m.vram_mib + 300 || (m.up && m.device === d.id);
+}
+function mcard(m) {
+  const runnable = !m.locked && m.run !== "none", state = m.up ? "up" : m.starting ? "starting" : "";
+  const c = el("div", { className: "mcard" + (m.locked ? " locked" : "") + (m.run === "none" ? " none" : ""), draggable: runnable && !moving.has(m.id) });
+  const ports = (hub.ports || []).filter(p => p.model === m.id).map(p => ":" + p.port);   // what apps call, not the model's internal port
+  const where = ports.length ? ports.join(" ") : m.port ? `:${m.port} (no hub port)` : m.socket ? "socket" : "";
+  const use = Object.entries(m.use || {}).map(([k, v]) => `${k === "4070" ? "4070 Ti" : k} ${gb(v)}`).join(" + ");
+  c.append(el("strong", {}, el("span", { className: "st " + (m.failed ? "failed" : state), title: m.up ? "running" : m.starting ? "starting" : m.failed ? "failed" : "stopped" }), m.name),
+           el("p", { className: "sub" }, [KIND[m.kind] || m.kind, where, m.up ? (use || "running") : m.starting ? "starting…" : `~${gb(m.vram_mib)}`].filter(Boolean).join(" · ")));
+  if (m.note) c.append(el("p", { className: "sub" }, m.note));
+  if (m.failed) c.append(el("p", { className: "failed", role: "status" }, "Failed to start: " + m.failed));
+  if (moving.has(m.id)) c.append(el("p", { className: "busy" }, moving.get(m.id)));
+  if (runnable) {
+    const sel = el("select", { ariaLabel: `Where ${m.name} runs`, disabled: moving.has(m.id) });
+    sel.append(el("option", { value: "" }, "Stopped (library)"), ...m.devices.map(id => el("option", { value: id }, "Run on " + hub.devices.find(d => d.id === id).name)));
+    sel.value = m.up ? m.device || "" : "";
+    sel.onchange = () => place(m.id, sel.value || null);
+    c.append(sel);
+    c.ondragstart = e => { dragId = m.id; e.dataTransfer.setData("text/plain", m.id); c.classList.add("dragging"); };
+    c.ondragend = () => { dragId = null; c.classList.remove("dragging"); for (const z of document.querySelectorAll(".zone")) z.classList.remove("over", "nofit"); };
+    const acts = el("div", { className: "card-actions" });
+    if (m.up) acts.append(el("button", { type: "button", ariaLabel: "Restart " + m.name, disabled: moving.has(m.id),
+      onclick: () => restartModel(m) }, "Restart"));
+    acts.append(el("button", { type: "button", ariaLabel: "Config of " + m.name,
+      onclick: () => m.run === "strata" ? (location.hash = "layouts") : openConfig(m) }, "Config"));
+    acts.append(el("button", { type: "button", ariaLabel: "Show the log of " + m.name, onclick: () => showLog(m) }, "Log"));
+    if (m.custom) acts.append(el("button", { type: "button", ariaLabel: "Edit " + m.name, onclick: () => editModel(m) }, "Edit"));
+    c.append(acts);
+    if (m.custom && !m.up && !m.starting) acts.append(el("button", { type: "button", className: "danger", ariaLabel: "Remove " + m.name + " from the library",
+      onclick: async () => {
+        if (!confirm(`Remove ${m.name} from the library? The file stays on disk; ports wired to it answer 503.`)) return;
+        const r = await fetch("/meter/api/hub/models/" + m.id, { method: "DELETE" });
+        if (!r.ok) $("h-err").textContent = (await r.json()).error;
+        refreshHub();
+      } }, "Remove"));
+  } else {
+    c.append(el("p", { className: "sub" }, m.locked ? "Managed by other work: shown only." : "No server yet."));
+    if (m.run !== "none") c.append(el("div", { className: "card-actions" }, el("button", { type: "button", ariaLabel: "Show the log of " + m.name, onclick: () => showLog(m) }, "Log")));
+  }
+  return c;
+}
+function zone(id, title, subtitle, models, dev) {
+  const z = el("div", { className: "zone" }, el("h3", {}, title), el("span", { className: "sub" }, subtitle));
+  if (dev) {
+    const bar = el("div", { className: "mem", role: "img", ariaLabel: `${gb(dev.used)} of ${gb(dev.total)} used` });
+    bar.append(el("span", { style: `width:${Math.min(100, dev.used / dev.total * 100)}%` }));
+    z.append(bar);
+  }
+  z.append(...models.map(mcard));
+  if (!models.length) z.append(el("p", { className: "sub" }, dev ? "Nothing running here." : "Every model is running."));
+  z.ondragover = e => {
+    const m = hub.models.find(x => x.id === dragId); if (!m) return;
+    e.preventDefault(); z.classList.add("over"); z.classList.toggle("nofit", !!dev && !fitsOn(m, dev));
+  };
+  z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("over", "nofit"); };
+  z.ondrop = e => { e.preventDefault(); z.classList.remove("over", "nofit"); const id = e.dataTransfer.getData("text/plain"); if (id) place(id, dev ? dev.id : null); };
+  return z;
+}
+function drawHub() {
+  if (!hub) return;
+  const at = id => hub.models.filter(m => m.up && m.device === id || (!m.up && m.starting && m.want === id));
+  const lib = hub.models.filter(m => !m.up && !m.starting);
+  const box = $("hub"); box.replaceChildren(zone("lib", "Library", "Stopped models", lib, null));
+  for (const d of hub.devices) {
+    const helper = d.id === "3060" && hub.models.some(m => m.id === "strata" && m.up && m.use["3060"]) ? " · Strata helper here" : "";
+    box.append(zone(d.id, d.name, `${gb(d.used)} of ${gb(d.total)} used${helper}`, at(d.id), d));
+  }
+}
+const ADDR = { "127.0.0.1": "This PC only", "0.0.0.0": "This PC and LAN" };
+async function savePort(row, method = "POST", create = false) {
+  $("p-err").textContent = "";
+  try {
+    const r = await fetch("/meter/api/hub/ports" + (create ? "" : "/" + row.port), { method, headers: { "Content-Type": "application/json" }, body: method === "POST" ? JSON.stringify(row) : undefined });
+    const out = await r.json();
+    if (!r.ok || out.error) $("p-err").textContent = out.error || "Failed.";
+  } catch { $("p-err").textContent = "The hub did not answer."; }
+  refreshHub();
+}
+function modelSelect(value, label) {
+  const sel = el("select", { ariaLabel: label });
+  sel.append(el("option", { value: "" }, "Nothing (port answers 503)"),
+             ...hub.models.filter(m => m.port).map(m => el("option", { value: m.id }, `${m.name} (${KIND[m.kind] || m.kind})`)));
+  sel.value = value || ""; return sel;
+}
+function drawPorts() {
+  if (document.activeElement && document.activeElement.closest("#ports, #port-add")) return;   // don't redraw under the user's cursor
+  const rows = hub.ports.map(p => {
+    const m = hub.models.find(x => x.id === p.model), tr = el("tr");
+    const name = el("input", { type: "text", value: p.name, maxLength: 40, ariaLabel: `Name of port ${p.port}` });
+    name.onchange = () => savePort({ ...p, name: name.value });
+    const addr = el("select", { ariaLabel: `Who can reach port ${p.port}`, disabled: !!p.main });
+    addr.append(...Object.entries(ADDR).map(([v, t]) => el("option", { value: v }, t))); addr.value = p.host;
+    addr.onchange = () => savePort({ ...p, host: addr.value });
+    const key = el("input", { type: "checkbox", checked: p.key, disabled: !!p.main, ariaLabel: `Port ${p.port} needs an API key` });
+    key.onchange = () => savePort({ ...p, key: key.checked });
+    const wire = modelSelect(p.model, `Model on port ${p.port}`);
+    wire.onchange = () => savePort({ ...p, model: wire.value || null });
+    const st = !p.listening ? el("span", { className: "error" }, p.error || "not listening")
+      : !m ? el("span", { className: "sub" }, "nothing wired")
+      : el("span", {}, el("span", { className: "st " + (m.up ? "up" : m.starting ? "starting" : "") }), m.up ? "answering" : "model stopped");
+    const url = `http://${p.host === "0.0.0.0" ? (lastState?.lan_url || "").replace(/^http:\/\//, "").split(":")[0] || "127.0.0.1" : "127.0.0.1"}:${p.port}/v1`;
+    const copy = el("button", { type: "button", ariaLabel: `Copy the address of port ${p.port}`, onclick: async () => {
+      try { await navigator.clipboard.writeText(url); copy.textContent = "Copied"; } catch { copy.textContent = "Select it"; }
+      setTimeout(() => copy.textContent = "Copy", 1500); } }, "Copy");
+    const urlRow = el("div", { className: "url" }, el("code", {}, url), copy);
+    const open = p.host === "0.0.0.0" && !p.key ? el("div", { className: "sub warn" }, "Anyone on your LAN can use it") : "";
+    const del = p.main ? el("span", { className: "sub" }, "the hub") : el("button", { type: "button", className: "danger", onclick: () => confirm(`Remove port ${p.port}? Apps calling it will fail.`) && savePort(p, "DELETE") }, "Remove");
+    tr.append(el("td", {}, el("code", {}, String(p.port))), el("td", {}, name, urlRow), el("td", {}, addr, open), el("td", {}, key), el("td", {}, wire), el("td", {}, st), el("td", {}, del));
+    tr.ondragover = e => { if (dragId && hub.models.find(x => x.id === dragId)?.port) { e.preventDefault(); tr.classList.add("over"); } };
+    tr.ondragleave = e => { if (!tr.contains(e.relatedTarget)) tr.classList.remove("over"); };
+    tr.ondrop = e => { e.preventDefault(); e.stopPropagation(); tr.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"); if (id && id !== p.model) savePort({ ...p, model: id }); };
+    return tr;
+  });
+  $("ports").replaceChildren(...rows);
+  const keep = $("pa-model").value, fresh = modelSelect(keep, "Model");
+  $("pa-model").replaceChildren(...fresh.children); $("pa-model").value = keep;
+}
+$("port-add").onsubmit = e => {
+  e.preventDefault();
+  savePort({ port: Number($("pa-port").value), name: $("pa-name").value, model: $("pa-model").value || null, host: "127.0.0.1", key: false }, "POST", true)
+    .then(() => { if (!$("p-err").textContent) { $("pa-port").value = ""; $("pa-name").value = ""; } });
+};
+let hubSig = "";
+async function refreshHub(force = false) {
+  if (dragId) return;   // don't redraw under the pointer mid-drag
+  let fresh; try { fresh = await (await fetch("/meter/api/hub")).text(); } catch { return; }
+  // memory use moves a little every few seconds: compare without it, and redraw only on a real change, so buttons
+  // are not swapped out from under the pointer mid-click
+  const sig = fresh.replace(/"(used|use)":\s*(\{[^}]*\}|\d+)/g, "");
+  const pointerIn = document.querySelector("#panel-models:hover, #panel-ports:hover, dialog[open]");
+  if (sig === hubSig && !force && pointerIn) { hub = JSON.parse(fresh); return; }  // memory numbers catch up when the pointer leaves
+  hubSig = sig;
+  try { hub = JSON.parse(fresh); drawHub(); drawPorts(); fillBenchModels(); if (layoutsList.length && !document.querySelector(".layout-edit")) drawLayouts(); } catch { /* the main refresh shows "stale" */ }
+}
+
+// ---- Tabs: deep links (#monitor), arrow keys, Home/End ----
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function showTab(name, focus = false) {
+  if (!tabs.some(t => t.id === "tab-" + name)) name = "overview";
+  for (const t of tabs) {
+    const on = t.id === "tab-" + name;
+    t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) t.focus();
+  }
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  monitor(name === "monitor");
+  if (name === "settings") loadSettings();
+  if (name === "layouts") loadLayouts();
+  if (name === "bench") loadBench();
+}
+for (const t of tabs) {
+  t.onclick = () => showTab(t.id.slice(4));
+  t.onkeydown = e => {
+    const i = tabs.indexOf(t), go = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (go === undefined) return;
+    e.preventDefault(); showTab(tabs[(go + tabs.length) % tabs.length].id.slice(4), true);
+  };
+}
+window.onhashchange = () => showTab(location.hash.slice(1));
+
+// ---- Add model files ----
+const KINDS = ["language", "judge", "decision", "embeddings", "voice in", "voice out", "vision"];
+const size = b => b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : Math.round(b / (1 << 20)) + " MB";
+let picked = null;
+$("am-kind").append(...KINDS.map(k => el("option", { value: k }, KIND[k] || k)));
+$("scan").onclick = async () => {
+  $("scan").disabled = true; $("scan-info").textContent = "Scanning…";
+  try {
+    const { files } = await (await fetch("/meter/api/hub/scan")).json();
+    $("scan-info").textContent = `${files.length} files, ${files.filter(f => f.in_library).length} already in the library`;
+    $("files").replaceChildren(...files.map(f => el("tr", {},
+      el("td", {}, f.name, f.in_library ? el("span", { className: "tag" }, "in library") : ""),
+      el("td", { className: "num" }, size(f.size)),
+      el("td", { className: "path", title: f.path }, f.path.slice(0, f.path.length - f.name.length)),
+      el("td", {}, f.in_library ? "" : el("button", { type: "button", onclick: () => pickFile(f), ariaLabel: "Add " + f.name }, "Add…")))));
+    if (!files.length) $("files").replaceChildren(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No model files in these folders. Add folders in Settings.")));
+  } catch { $("scan-info").textContent = "The hub did not answer."; }
+  $("scan").disabled = false;
+};
+let editing = null;
+function pickFile(f) {
+  editing = null; $("am-submit").textContent = "Add to library"; $("am-port").closest("label").hidden = false; $("am-engine").disabled = false;
+  picked = f; $("add-model").hidden = false; $("am-err").textContent = "";
+  $("am-title").textContent = "Add " + f.name; $("am-path").textContent = f.path;
+  $("am-name").value = f.name.replace(/\.(gguf|bin)$/i, "").replace(/-0000\d-of-\d+$/, "").slice(0, 48);
+  $("am-kind").value = f.kind; $("am-engine").value = f.engine;
+  $("am-vram").value = Math.round(f.size / (1 << 20) * 1.1 + 600);
+  $("am-mmproj").replaceChildren(el("option", { value: "" }, "None"), ...f.mmproj.map(m => el("option", { value: m }, m.split("/").pop())));
+  $("am-devices").replaceChildren(...(hub?.devices || []).map(d => el("label", {}, el("input", { type: "checkbox", value: d.id, checked: true }), " " + d.name)));
+  $("am-name").focus();
+}
+$("am-cancel").onclick = () => { $("add-model").hidden = true; picked = editing = null; };
+// Edit a model added here: the form, filled from its saved flags. Same id and port, so wiring, prices and counts stay.
+function editModel(m) {
+  const a = [...m.args], take = flag => { const i = a.indexOf(flag); return i < 0 ? null : a.splice(i, 2)[1]; };
+  const file = take("-m"), mmproj = take("--mmproj"), ctx = take("-c");
+  if (m.exe) { take("--inference-path"); take("-l"); a.splice(a.indexOf("--convert"), a.includes("--convert") ? 1 : 0); }
+  if (m.kind === "embeddings" && a.includes("--embeddings")) a.splice(a.indexOf("--embeddings"), 1);
+  editing = m.id; picked = { path: file };
+  location.hash = "models";
+  $("add-model").hidden = false; $("am-err").textContent = ""; $("am-title").textContent = "Edit " + m.name; $("am-path").textContent = file;
+  $("am-submit").textContent = "Save changes"; $("am-port").closest("label").hidden = true;
+  $("am-name").value = m.name; $("am-kind").value = m.kind; $("am-engine").value = m.exe ? "whisper" : "llama"; $("am-engine").disabled = true;
+  $("am-ctx").value = ctx || 8192; $("am-vram").value = m.vram_mib; $("am-args").value = a.map(x => /\s/.test(x) ? `"${x}"` : x).join(" ");
+  $("am-mmproj").replaceChildren(el("option", { value: "" }, "None"), ...(mmproj ? [el("option", { value: mmproj, selected: true }, mmproj.split("/").pop())] : []));
+  $("am-devices").replaceChildren(...hub.devices.map(d => el("label", {}, el("input", { type: "checkbox", value: d.id, checked: m.devices.includes(d.id) }), " " + d.name)));
+  $("add-model").scrollIntoView({ block: "start" }); $("am-name").focus();
+}
+// ---- Config controller ----
+let cfgModel = null;
+const CFG = ["ctx", "parallel", "ctk", "ctv", "fa", "ngl", "batch", "ubatch", "threads"];
+function fillConfig(c) {
+  for (const k of ["ctk", "ctv"]) $("cfg-" + k).replaceChildren(el("option", { value: "" }, "default (f16)"), ...c.kv_types.map(t => el("option", { value: t }, t)));
+  for (const k of CFG) $("cfg-" + k).value = c[k] ?? "";
+  $("cfg-extra").value = c.extra; $("cfg-cmd").textContent = c.command;
+  $("cfg-llama").hidden = c.engine === "whisper";
+  $("cfg-state").textContent = c.up ? `running on ${DEVNAME[c.device] || c.device}` : "stopped";
+  $("cfg-save-restart").textContent = c.up ? "Save and restart" : "Save and start";
+  slotHint();
+}
+function slotHint() {
+  const c = Number($("cfg-ctx").value), n = Number($("cfg-parallel").value) || 1;
+  $("cfg-slot").textContent = c ? `${fmt(Math.floor(c / n))} tokens per slot` : "";
+}
+$("cfg-ctx").oninput = $("cfg-parallel").oninput = slotHint;
+async function openConfig(m) {
+  cfgModel = m; $("cfg-title").textContent = "Config · " + m.name; $("cfg-err").textContent = "";
+  const r = await fetch(`/meter/api/hub/models/${m.id}/config`), c = await r.json();
+  if (!r.ok) { $("h-err").textContent = c.error; return; }
+  fillConfig(c); $("cfg-dlg").showModal();
+}
+$("cfg-close").onclick = () => $("cfg-dlg").close();
+$("cfg-bench").onclick = () => { $("cfg-dlg").close(); benchFor(cfgModel.id); };
+$("cfg-form").onsubmit = async e => {
+  e.preventDefault();
+  const body = Object.fromEntries(CFG.map(k => [k, $("cfg-" + k).value === "" ? null : $("cfg-" + k).value]));
+  body.extra = $("cfg-extra").value;
+  const r = await fetch(`/meter/api/hub/models/${cfgModel.id}/config`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const c = await r.json();
+  if (!r.ok) { $("cfg-err").textContent = c.error; return; }
+  fillConfig(c); $("cfg-err").textContent = "";
+  if (e.submitter?.id !== "cfg-save-restart") return;
+  $("cfg-dlg").close();
+  const m = hub.models.find(x => x.id === cfgModel.id);
+  if (c.up) { await restartModelNow(m); }
+  else await place(m.id, m.last && m.devices.includes(m.last) ? m.last : m.devices[0]);
+};
+// ---- Benchmark and optimize ----
+const PRESETS = { chat: [512, 256, 1], doc: [8192, 128, 1], users: [512, 128, 8], judge: [1536, 16, 8], agent: [32768, 256, 1] };
+const SWEEP = { kv: ["ctk", "ctv"], parallel: ["parallel"], ctx: ["ctx"], ngl: ["ngl"], fa: ["fa"], ubatch: ["ubatch"], threads: ["threads"] };
+let benchData = null, benchTimer = null, benchView = null;
+function benchModels() { return (hub?.models || []).filter(m => !["voice in", "voice out"].includes(m.kind) && !m.exe && m.run !== "none" && m.kind !== "decision"); }
+function fillBenchModels() {  // hub data arrives after the tab opens, and models start and stop: keep the list current
+  const list = benchModels(), sig = list.map(m => m.id + m.up).join();
+  if ($("b-model").dataset.sig === sig || document.activeElement === $("b-model")) return;
+  const keep = $("b-model").value;
+  $("b-model").replaceChildren(...list.map(m => el("option", { value: m.id }, m.name + (m.up ? " (running)" : ""))));
+  if (keep && list.some(m => m.id === keep)) $("b-model").value = keep;
+  $("b-model").dataset.sig = sig; benchForm();
+}
+function benchFor(id) { location.hash = "bench"; setTimeout(() => { $("b-model").value = id; benchForm(); }, 50); }
+function benchForm() {
+  const m = hub?.models.find(x => x.id === $("b-model").value); if (!m) return;
+  const spawnable = m.run === "llama" && !m.locked;
+  if (!spawnable) $("b-mode").value = "live";
+  $("b-mode").options[0].disabled = !spawnable;
+  const spawn = $("b-mode").value === "spawn";
+  $("b-sweep").hidden = $("b-device-l").hidden = !spawn;
+  const keep = $("b-device").value;
+  $("b-device").replaceChildren(...m.devices.map(d => el("option", { value: d }, hub.devices.find(x => x.id === d)?.name || d)));
+  $("b-device").value = m.devices.includes(keep) ? keep : (m.device && m.devices.includes(m.device) ? m.device : m.devices[0]);
+  $("b-pause-l").hidden = !(spawn && m.up);
+  if (m.kind === "embeddings") $("b-gen").value = 0;
+  benchCount();
+}
+function combos() {
+  const parts = Object.entries(SWEEP).map(([k, keys]) => {
+    const vals = $("sw-" + k).value.split(",").map(v => v.trim()).filter(Boolean);
+    return vals.map(v => ({ label: `${k === "kv" ? "KV" : k} ${v}`, cfg: Object.fromEntries(keys.map(x => [x, /^\d+$/.test(v) ? Number(v) : v])) }));
+  }).filter(p => p.length);
+  let out = [{ label: "current settings", cfg: {} }];
+  if (parts.length) out = out.concat(parts.reduce((acc, p) => acc.flatMap(a => p.map(b => ({ label: [a.label, b.label].filter(Boolean).join(" · "), cfg: { ...a.cfg, ...b.cfg } }))), [{ label: "", cfg: {} }]));
+  return out;
+}
+function benchCount() {
+  const n = combos().length;
+  $("b-count").textContent = n > 24 ? `${n} runs: too many, 24 at most. Narrow the lists.` : `${n} run${n > 1 ? "s" : ""}, about ${Math.ceil(n * 0.75)}–${n * 2} minutes`;
+  $("b-count").className = n > 24 ? "error" : "sub";
+}
+$("b-model").onchange = () => {  // a new model starts with its best way: try settings if the hub can start copies of it
+  const m = hub?.models.find(x => x.id === $("b-model").value);
+  $("b-mode").value = m?.run === "llama" && !m.locked ? "spawn" : "live"; $("b-device").replaceChildren(); benchForm();
+};
+$("b-mode").onchange = benchForm;
+for (const k of Object.keys(SWEEP)) $("sw-" + k).oninput = benchCount;
+$("b-preset").onchange = () => { const p = PRESETS[$("b-preset").value]; if (p) [$("b-prompt").value, $("b-gen").value, $("b-conc").value] = p; };
+for (const id of ["b-prompt", "b-gen", "b-conc"]) $(id).oninput = () => $("b-preset").value = "custom";
+$("bench-form").onsubmit = async e => {
+  e.preventDefault(); $("b-err").textContent = "";
+  const m = hub?.models.find(x => x.id === $("b-model").value), spawn = $("b-mode").value === "spawn", list = combos();
+  if (!m) { $("b-err").textContent = "Pick a model."; return; }
+  if (spawn && list.length > 24) { $("b-err").textContent = "Too many combinations (24 at most)."; return; }
+  if ($("b-pause").checked && !$("b-pause-l").hidden && !confirm(`Pause ${m.name} during the test? Requests to it fail until it is back.`)) return;
+  const r = await fetch("/meter/api/bench", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    model: m.id, mode: $("b-mode").value, device: $("b-device").value, variants: list, pause_running: $("b-pause").checked && !$("b-pause-l").hidden,
+    prompt_tokens: Number($("b-prompt").value), gen_tokens: Number($("b-gen").value), concurrency: Number($("b-conc").value), repeats: Number($("b-reps").value) }) });
+  const out = await r.json();
+  if (!r.ok) { $("b-err").textContent = out.error; return; }
+  benchView = null; loadBench();
+};
+$("b-cancel").onclick = () => fetch("/meter/api/bench", { method: "DELETE" });
+$("b-goal").onchange = () => drawBenchResults();
+async function loadBench() {
+  clearTimeout(benchTimer);
+  try { benchData = await (await fetch("/meter/api/bench")).json(); } catch { return; }
+  fillBenchModels();
+  const run = benchData.state === "running";
+  $("b-start").disabled = run; $("b-cancel").hidden = !run;
+  $("b-state").textContent = run ? `Running ${benchData.current != null ? benchData.current + 1 + " of " + benchData.job.variants.length : ""}…` : benchData.state === "idle" ? "" : `Last run: ${benchData.state}`;
+  $("b-history").replaceChildren(...benchData.history.map(h => el("li", {},
+    el("span", {}, `${h.job?.model_name || hub?.models.find(m => m.id === h.job?.model)?.name || h.job?.model} · ${h.job?.mode === "live" ? "as it runs" : (h.job?.variants.length || 0) + " settings on " + h.job?.device} · ${h.job?.prompt_tokens} in / ${h.job?.gen_tokens} out × ${h.job?.concurrency}`),
+    el("span", { className: "sub" }, new Date(h.started * 1000).toLocaleString() + " · " + h.state),
+    el("button", { type: "button", onclick: () => { benchView = h; drawBenchResults(); $("b-results-card").scrollIntoView(); } }, "Show"))));
+  if (!benchView) drawBenchResults();
+  if (run && !document.getElementById("panel-bench").hidden) benchTimer = setTimeout(loadBench, 1500);
+}
+function drawBenchResults() {
+  const d = benchView || benchData; if (!d || !d.results?.length) { $("b-results-card").hidden = !d?.log?.length; $("b-log").textContent = (d?.log || []).join("\n"); return; }
+  $("b-results-card").hidden = false;
+  const m = hub?.models.find(x => x.id === d.job?.model);
+  $("b-results-title").textContent = `Results · ${m?.name || d.job?.model}` + (benchView ? ` (${new Date(d.started * 1000).toLocaleString()})` : "");
+  $("b-log").textContent = (d.log || []).join("\n");
+  const want = $("b-goal").value, goal = want === "tg" && !d.results.some(r => r.tg) ? "throughput" : want, mem = r => Object.values(r.gpu || {}).reduce((a, b) => a + b, 0) || (r.rss || 0) / 2 ** 20;
+  const score = r => !r.ok ? -Infinity : goal === "mem" ? -mem(r) : goal === "latency" ? -(r.latency ?? Infinity) : (r[goal] ?? -Infinity);
+  const ok = d.results.filter(r => r.ok), best = ok.length ? ok.reduce((a, b) => score(b) > score(a) ? b : a) : null;
+  const ranked = ok.map(score).sort((a, b) => b - a), close = ranked.length > 1 && Math.abs(ranked[0] - ranked[1]) < Math.abs(ranked[0]) * 0.05;
+  const top = k => Math.max(...ok.map(r => r[k] || 0), 1);
+  const cell = (r, k, f) => el("td", { className: "num" }, r[k] == null ? "–" : f(r[k]), k === goal && r[k] ? el("span", { className: "bar", style: `width:${r[k] / top(k) * 100}%` }) : "");
+  const t = v => v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1);
+  const cfgText = c => Object.entries(c || {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k} ${v}`).join(", ");
+  $("b-rows").replaceChildren(...[...d.results].sort((a, b) => score(b) - score(a)).map(r => el("tr", { className: r === best ? "best" : "" },
+    el("td", {}, r.label, r === best ? el("span", { className: "tag", title: close ? "less than 5% ahead of the next: the difference may be noise" : "" }, close ? "best (close)" : "best") : "", el("div", { className: "cfgs" }, cfgText(r.cfg))),
+    ...(r.ok ? [el("td", { className: "num" }, r.load_s == null ? "–" : r.load_s.toFixed(1) + " s"), cell(r, "pp", t), cell(r, "tg", t), cell(r, "throughput", t),
+      el("td", { className: "num" }, r.latency.toFixed(1) + " s"),
+      el("td", { className: "num" }, Object.entries(r.gpu || {}).map(([k, v]) => `${DEVNAME[k] || k} ${fmt(v)} MiB`).join(" + ") || "–"),
+      el("td", { className: "num" }, size(r.rss || 0)),
+      el("td", {}, d.job?.mode === "spawn" ? el("button", { type: "button", className: r === best ? "primary" : "", onclick: () => useBench(d, r) }, "Use these") : "")]
+    : [el("td", { colSpan: 8, className: "err" }, r.error || "did not finish")]))));
+}
+async function useBench(d, r) {
+  const m = hub.models.find(x => x.id === d.job.model), used = Object.values(r.gpu || {}).reduce((a, b) => a + b, 0);
+  const body = { ...r.cfg, ...(used ? { vram_mib: Math.round(used * 1.08 + 200) } : {}) };
+  if (!confirm(`Save these settings for ${m.name}?${used ? ` Its memory estimate becomes ${fmt(body.vram_mib)} MiB (measured ${fmt(used)}).` : ""}${m.up ? " Restart it now to use them." : ""}`)) return;
+  const res = await fetch(`/meter/api/hub/models/${m.id}/config`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) { $("b-err").textContent = out.error; return; }
+  if (m.up && confirm(`Restart ${m.name} now with the new settings?`)) await restartModelNow(m);
+  $("b-state").textContent = `Saved for ${m.name}.`; refreshHub();
+}
+let logModel = null;
+async function showLog(m) {
+  logModel = m; $("log-title").textContent = "Log · " + m.name; $("log-text").textContent = "Loading…";
+  if (!$("log-dlg").open) $("log-dlg").showModal();
+  const r = await (await fetch(`/meter/api/hub/models/${m.id}/log`)).json();
+  $("log-text").textContent = r.log || "(empty: this model has not been started by the hub yet)";
+  $("log-text").scrollTop = $("log-text").scrollHeight;
+}
+$("log-close").onclick = () => $("log-dlg").close();
+$("log-refresh").onclick = () => showLog(logModel);
+$("add-model").onsubmit = async e => {
+  e.preventDefault(); $("am-err").textContent = "";
+  const body = { name: $("am-name").value.trim(), path: picked.path, kind: $("am-kind").value, engine: $("am-engine").value,
+    ctx: Number($("am-ctx").value), vram_mib: Number($("am-vram").value), mmproj: $("am-mmproj").value || null,
+    args: $("am-args").value, hub_port: $("am-port").value ? Number($("am-port").value) : null,
+    devices: [...$("am-devices").querySelectorAll("input:checked")].map(i => i.value) };
+  const r = await fetch("/meter/api/hub/models" + (editing ? "/" + editing : ""), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const out = await r.json();
+  if (!r.ok) { $("am-err").textContent = out.error; return; }
+  if (editing) {
+    const running = hub.models.find(x => x.id === editing)?.up;
+    $("add-model").hidden = true; editing = null; $("h-err").textContent = "";
+    $("scan-info").textContent = `${out.name} saved.` + (running ? " Restart it to use the new settings." : "");
+    refreshHub(); return;
+  }
+  $("add-model").hidden = true; $("scan-info").textContent = `${out.name} added: drag it onto a device to run it.`;
+  refreshHub(); $("scan").click();
+};
+
+// ---- Layouts ----
+let layoutsList = [];
+async function loadLayouts() {
+  try { layoutsList = (await (await fetch("/meter/api/hub/layouts")).json()).layouts; } catch { return; }
+  drawLayouts();
+}
+function drawLayouts() {
+  const name = id => hub?.models.find(m => m.id === id)?.name || id;
+  const devName = d => d === "4070" ? "4070 Ti" : d === "3060" ? "3060" : d === "cpu" ? "CPU" : d;
+  $("layouts").replaceChildren(...layoutsList.map(l => {
+    const run = Object.entries(l.models || {}).filter(([, d]) => d), st = l.strata || {};
+    const strata = st.mode === "agentic" ? `Strata ${kLabel(st.agentic.ctx)} × ${st.agentic.slots} + 3060 helper` : st.mode === "aegis" ? "Strata 16K × 8" : "";
+    const card = el("div", { className: "layout" + (isActive(l) ? " on" : "") }, el("strong", {}, l.name, isActive(l) ? el("span", { className: "tag" }, "active") : ""), el("span", { className: "sub" }, l.description || ""),
+      el("div", { className: "chips" }, ...(strata ? [el("span", { className: "chip" }, strata)] : []),
+        ...run.filter(([id]) => id !== "strata").map(([id, d]) => el("span", { className: "chip" }, `${name(id)} · ${devName(d)}`))),
+      el("div", { className: "row-actions" },
+        el("button", { type: "button", className: "primary", onclick: () => applyLayout(l), ariaLabel: "Apply layout " + l.name }, "Apply"),
+        el("button", { type: "button", onclick: () => editLayout(card, l), ariaLabel: "Rename layout " + l.name }, "Edit"),
+        el("span", { className: "order" },
+          el("button", { type: "button", ariaLabel: `Move ${l.name} earlier`, onclick: () => layoutEdit(l, { move: -1 }) }, "↑"),
+          el("button", { type: "button", ariaLabel: `Move ${l.name} later`, onclick: () => layoutEdit(l, { move: 1 }) }, "↓")),
+        l.builtin ? el("span", { className: "sub" }, "built in") : el("button", { type: "button", className: "danger", ariaLabel: "Delete layout " + l.name,
+          onclick: async () => { if (!confirm(`Delete layout ${l.name}?`)) return; await fetch("/meter/api/hub/layouts/" + l.id, { method: "DELETE" }); loadLayouts(); } }, "Delete")));
+    return card;
+  }));
+}
+async function layoutEdit(l, change) {
+  const r = await fetch(`/meter/api/hub/layouts/${l.id}/edit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+  const out = await r.json();
+  if (!r.ok) { $("ly-err").textContent = out.error; return false; }
+  $("ly-err").textContent = ""; layoutsList = out.layouts; drawLayouts(); return true;
+}
+function editLayout(card, l) {
+  const name = el("input", { type: "text", value: l.name, maxLength: 40, ariaLabel: "Layout name" });
+  const desc = el("input", { type: "text", value: l.description || "", maxLength: 200, ariaLabel: "What it is for" });
+  const form = el("form", { className: "layout-edit" }, name, desc, el("div", { className: "row-actions" },
+    el("button", { type: "submit", className: "primary" }, "Save"), el("button", { type: "button", onclick: drawLayouts }, "Cancel")));
+  form.style.cssText = "display:flex;flex-direction:column;gap:6px";
+  form.onsubmit = e => { e.preventDefault(); layoutEdit(l, { name: name.value, description: desc.value }); };
+  card.replaceChildren(form); name.focus();
+}
+// A layout is active when every model it names is where it says (or stopped) and Strata runs in its mode
+function isActive(l) {
+  if (!hub || !lastState) return false;
+  const want = id => hub.models.find(m => m.id === id)?.want ?? null;
+  if (!Object.entries(l.models || {}).every(([id, d]) => want(id) === (d || null))) return false;
+  const st = l.strata, mode = lastState.mode;
+  if (!st) return true;
+  if (st.mode !== mode?.mode) return false;
+  return st.mode !== "agentic" || (st.agentic.ctx === mode.agentic.ctx && st.agentic.slots === mode.agentic.slots);
+}
+async function applyLayout(l) {
+  if (!confirm(`Apply ${l.name}? Models that move or stop restart, and requests they are answering are cut off.`)) return;
+  $("ly-busy").textContent = `Applying ${l.name}… (Strata takes about a minute)`; $("ly-err").textContent = ""; $("ly-results").replaceChildren();
+  for (const b of $("layouts").querySelectorAll("button")) b.disabled = true;
+  try {
+    const { results } = await (await fetch(`/meter/api/hub/layouts/${l.id}/apply`, { method: "POST" })).json();
+    const name = id => hub?.models.find(m => m.id === id)?.name || id;
+    $("ly-results").replaceChildren(...results.map(r => el("li", { className: r.code === 200 ? "" : "bad" }, `${name(r.id)}: ${r.code === 200 ? r.action : r.out.error}`)));
+    if (!results.length) $("ly-results").replaceChildren(el("li", {}, "Everything was already in place."));
+  } catch { $("ly-err").textContent = "The hub did not answer."; }
+  $("ly-busy").textContent = ""; loadLayouts(); refreshHub(); refresh();
+}
+$("save-layout").onsubmit = async e => {
+  e.preventDefault(); $("ly-err").textContent = "";
+  const r = await fetch("/meter/api/hub/layouts", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: $("ly-name").value.trim(), description: $("ly-desc").value.trim() }) });
+  const out = await r.json();
+  if (!r.ok) { $("ly-err").textContent = out.error; return; }
+  $("ly-name").value = $("ly-desc").value = ""; layoutsList = out.layouts; drawLayouts();
+};
+
+// ---- Live monitor (streams only while its tab is open and the page is visible) ----
+let es = null, paused = false, monOn = false;
+const hist = {};   // gpu index -> last 90 utilisation samples
+function monitor(on) {
+  monOn = on;
+  const want = on && !paused && !document.hidden;
+  if (want && !es) {
+    es = new EventSource("/meter/api/monitor");
+    es.onmessage = e => drawMonitor(JSON.parse(e.data));
+    es.onerror = () => { $("mon-state").className = "pill down"; $("mon-state").textContent = "reconnecting…"; };
+  } else if (!want && es) { es.close(); es = null; if (on) { $("mon-state").className = "pill"; $("mon-state").textContent = paused ? "paused" : "hidden"; } }
+}
+document.addEventListener("visibilitychange", () => monitor(monOn));
+$("mon-pause").onclick = () => { paused = !paused; $("mon-pause").textContent = paused ? "Resume" : "Pause"; $("mon-pause").setAttribute("aria-pressed", paused); monitor(monOn); };
+function spark(canvas, data, color) {
+  const dpr = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const c = canvas.getContext("2d"); c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
+  if (data.length < 2) return;
+  c.beginPath(); data.forEach((v, i) => { const x = i / 89 * w, y = h - v / 100 * (h - 2) - 1; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+  c.strokeStyle = color; c.lineWidth = 1.5; c.stroke();
+  c.lineTo((data.length - 1) / 89 * w, h); c.lineTo(0, h); c.globalAlpha = .15; c.fillStyle = color; c.fill();
+}
+function drawMonitor(d) {
+  $("mon-state").className = "pill up"; $("mon-state").textContent = "live · " + new Date(d.t * 1000).toLocaleTimeString();
+  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue("--accent").trim();
+  const n = v => v == null ? "–" : v;
+  const cards = d.gpus.map(g => {
+    (hist[g.index] ??= []).push(g.util ?? 0); if (hist[g.index].length > 90) hist[g.index].shift();
+    const cv = el("canvas", { ariaHidden: true });
+    const card = el("div", { className: "gauge" }, el("strong", {}, g.name), el("div", { className: "big" }, `${n(g.util)}%`, el("span", { className: "sub" }, " GPU busy")),
+      el("div", { className: "kv" }, el("span", {}, "Memory"), el("span", {}, `${fmt(g.mem_used)} / ${fmt(g.mem_total)} MiB (${Math.round(g.mem_used / g.mem_total * 100)}%)`),
+        el("span", {}, "Temp / fan"), el("span", {}, `${n(g.temp)} °C · ${n(g.fan)}%`),
+        el("span", {}, "Power"), el("span", {}, `${n(g.power)} / ${n(g.power_limit)} W`),
+        el("span", {}, "Clock"), el("span", {}, `${n(g.clock)} MHz`)), cv);
+    requestAnimationFrame(() => spark(cv, hist[g.index], acc));
+    return card;
+  });
+  (hist.cpu ??= []).push(d.cpu); if (hist.cpu.length > 90) hist.cpu.shift();
+  const cv = el("canvas", { ariaHidden: true }), cores = el("div", { className: "cpus", role: "img", ariaLabel: `${d.cpus.length} CPU threads` });
+  cores.append(...d.cpus.map(v => { const i = el("i", { title: v + "%" }); i.append(el("b", { style: `height:${v}%` })); return i; }));
+  cards.push(el("div", { className: "gauge" }, el("strong", {}, "CPU and RAM"), el("div", { className: "big" }, `${Math.round(d.cpu)}%`, el("span", { className: "sub" }, " CPU busy")),
+    el("div", { className: "kv" }, el("span", {}, "RAM"), el("span", {}, `${(d.ram_used / 2 ** 30).toFixed(1)} / ${(d.ram_total / 2 ** 30).toFixed(0)} GB`),
+      el("span", {}, "Load"), el("span", {}, d.load.map(x => x.toFixed(2)).join(" · "))), cores, cv));
+  requestAnimationFrame(() => spark(cv, hist.cpu, acc));
+  $("gauges").replaceChildren(...cards);
+  const dev = k => k === "4070" ? "4070 Ti" : k;
+  $("procs").replaceChildren(...(d.procs.length ? d.procs.map(p => el("tr", {}, el("td", {}, p.model_name), el("td", {}, el("code", {}, String(p.pid))),
+      el("td", {}, p.cmd, el("span", { className: "sub" }, " " + p.status)), el("td", { className: "num" }, p.cpu.toFixed(1) + "%"),
+      el("td", { className: "num" }, size(p.rss)), el("td", { className: "num" }, Object.entries(p.gpu).map(([k, v]) => `${dev(k)} ${fmt(v)} MiB`).join(" + ") || "–"),
+      el("td", { className: "num hide-sm" }, p.threads)))
+    : [el("tr", {}, el("td", { colSpan: 7, className: "empty" }, "No model is running."))]));
+  let nv = d.nvtop;
+  try { nv = JSON.parse(d.nvtop).map(x => Object.entries(x).map(([k, v]) => `${k.padEnd(12)} ${v}`).join("\n")).join("\n\n"); } catch { /* show as it came */ }
+  $("nvtop").textContent = nv || "nvtop is not installed"; $("top").textContent = d.top;
+}
+
+// ---- Settings: rows that save themselves ----
+let st = null;
+const tb = b => b >= 1e12 ? (b / 1e12).toFixed(1) + " TB" : (b / 1e9).toFixed(0) + " GB";
+async function saveSettings(change, errBox) {
+  errBox.textContent = "";
+  const r = await fetch("/meter/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+  const out = await r.json();
+  if (!r.ok) { errBox.textContent = out.error; return false; }
+  await loadSettings(true); return true;
+}
+async function loadSettings(force = false) {
+  if (!force && document.activeElement?.closest("#panel-settings")) return;
+  st = await (await fetch("/meter/api/settings")).json();
+  $("st-folders").replaceChildren(...st.folders.map(f => {
+    const c = st.check.folders[f] || {};
+    return el("li", {}, el("code", { title: f }, f),
+      el("span", { className: "set-status " + (c.exists ? "ok" : "bad") }, c.exists ? `found · ${tb(c.free)} free` : "not found (drive not mounted?)"),
+      el("button", { type: "button", className: "danger", ariaLabel: "Remove folder " + f,
+        onclick: () => saveSettings({ folders: st.folders.filter(x => x !== f) }, $("st-folder-err")) }, "Remove"));
+  }));
+  const ENG = [["llama_server", "llama-server", "Language, judge, embedding and Qwen3-ASR models"], ["whisper_server", "whisper-server", "Whisper speech to text"],
+               ["strata_dir", "Strata folder", "Strata's terminal folder (has .venv)"]];
+  $("st-engines").replaceChildren(...ENG.map(([k, label, hint]) => {
+    const input = el("input", { type: "text", value: st[k], spellcheck: false, ariaLabel: label, title: hint });
+    const status = el("span", { className: "set-status " + (st.check[k] ? "ok" : "bad"), role: "status" }, st.check[k] ? "found" : "missing");
+    input.onchange = async () => {
+      status.className = "set-status"; status.textContent = "saving…";
+      const err = { set textContent(t) { if (t) { status.className = "set-status bad"; status.textContent = t; } } };
+      if (await saveSettings({ [k]: input.value.trim() }, err)) { /* redrawn */ }
+    };
+    return el("div", { className: "set-row" }, el("label", { className: "set-label", title: hint }, label), input, status);
+  }));
+  $("st-alerts").checked = st.crash_alerts; $("st-restart").checked = st.auto_restart;
+  $("st-mon").replaceChildren(...[1, 2, 5, 10].map(n => el("button", { type: "button", ariaPressed: String(st.monitor_seconds == n),
+    onclick: async () => { if (await saveSettings({ monitor_seconds: n }, $("st-mon-ok"))) $("st-mon-ok").textContent = "Saved"; } }, n + " s")));
+}
+for (const [id, k] of [["st-alerts", "crash_alerts"], ["st-restart", "auto_restart"]])
+  $(id).onchange = () => saveSettings({ [k]: $(id).checked }, $("st-folder-err"));
+$("st-restore-file").onchange = async () => {
+  const f = $("st-restore-file").files[0]; if (!f) return;
+  $("st-backup-msg").className = "sub set-status";
+  let body; try { body = JSON.parse(await f.text()); } catch { $("st-backup-msg").textContent = "That file is not JSON."; return; }
+  if (!confirm(`Restore ${f.name}? It replaces the library, ports, layouts, settings and prices. Running models keep running.`)) return;
+  const r = await fetch("/meter/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const out = await r.json();
+  $("st-backup-msg").className = "set-status " + (r.ok ? "ok" : "bad");
+  $("st-backup-msg").textContent = r.ok ? "Restored: " + out.restored.join(", ") : out.error;
+  $("st-restore-file").value = ""; loadSettings(true); refreshHub();
+};
+async function refreshAlerts() {
+  let a; try { a = (await (await fetch("/meter/api/alerts")).json()).alerts; } catch { return; }
+  $("alerts").hidden = !a.length;
+  if (!a.length) return;
+  $("alerts").replaceChildren(el("ul", {}, ...a.slice(-5).reverse().map(x => el("li", {}, el("strong", {}, `${x.name} stopped`),
+      ` at ${new Date(x.t * 1000).toLocaleTimeString()}: ${x.why}${x.restarted ? " · restarting it" : ""}`))),
+    el("button", { type: "button", onclick: async () => { await fetch("/meter/api/alerts", { method: "DELETE" }); refreshAlerts(); } }, "Dismiss"));
+}
+refreshAlerts(); setInterval(refreshAlerts, 10000);
+$("st-add-folder").onsubmit = async e => {
+  e.preventDefault();
+  const f = $("st-new-folder").value.trim().replace(/\/+$/, "");
+  if (await saveSettings({ folders: [...st.folders, f] }, $("st-folder-err"))) $("st-new-folder").value = "";
+};
+
+showTab(location.hash.slice(1) || "overview");
+refresh(); refreshHub();
+setInterval(refresh, 3000); setInterval(refreshHub, 3000);
+</script>
+</body>
+</html>
