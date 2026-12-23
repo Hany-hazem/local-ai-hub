@@ -127,9 +127,9 @@ def test_agentic_settings_and_config(tmp_path, monkeypatch):
     m.write_agentic_config(409600, 5)  # 5 slots in total: 3 on the 4070 Ti, 2 smaller ones on the 3060
     c = json.loads((tmp_path / "agentic.json").read_text())
     assert [x["gpus"] for x in c["replicas"]] == [[0], [1]] and c["replica_shared_arena"] and "CUDA_VISIBLE_DEVICES" not in c["env"]
-    assert c["replicas"][0]["args"] == ["--batch", "3", "--conversation-cache-mib", "4096"] and c["replicas"][1]["args"] == ["--batch", "2", "--max-context", "262144"]
+    assert c["replicas"][0]["args"] == ["--batch", "3", "--conversation-cache-mib", "4096"] and c["replicas"][1]["args"] == ["--batch", "2", "--max-context", "131072"]
     assert "--expert-cache-device1" not in c["args"] and "--resident-experts" not in c["args"]
-    assert m.context_bytes(409600, 5) == 5760 * (4 * 409600 + 3 * 262144) and m.context_bytes(524288, 2) == 5760 * 3 * 524288
+    assert m.context_bytes(409600, 5) == 5760 * (4 * 409600 + 3 * 131072) and m.context_bytes(524288, 2) == 5760 * 3 * 524288
     assert json.loads(base.read_text())["args"] == ["--kv", "int8", "--max-context", "262144"]  # the AEGIS config is never changed
 
 
