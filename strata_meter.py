@@ -627,8 +627,10 @@ class Meter:
             cwd = hub.settings()["strata_dir"]
         elif port != 8184 or not cmd[0]:
             return
+        # In the login session STRATA_API_KEY is a client's key for this hub; Strata would read it as "require this key" and refuse the hub.
+        env = {k: v for k, v in os.environ.items() if k != "STRATA_API_KEY"}
         with (STATE / f"start-{port}.log").open("w") as f:
-            self.starting[port] = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+            self.starting[port] = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
                                                    start_new_session=True)
 
     def apply_layout(self, lay: dict) -> list[dict]:
