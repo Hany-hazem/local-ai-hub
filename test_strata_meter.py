@@ -110,7 +110,8 @@ def test_stop_port_ends_the_listener_and_its_children():
 
 def test_agentic_settings_and_config(tmp_path, monkeypatch):
     import pytest
-    assert m.parse_agentic({"ctx": "1048576", "slots": 5}) == {"ctx": 1048576, "slots": 5}
+    assert m.parse_agentic({"ctx": "1048576", "slots": 5}) == {"ctx": 1048576, "slots": 5, "small_ctx": m.SMALL_CTX}
+    assert m.parse_agentic({"ctx": 65536, "slots": 5, "small_ctx": 262144})["small_ctx"] == 65536   # never more than the big card
     for bad in ({"ctx": 1000, "slots": 1}, {"ctx": 262144, "slots": 7}, {"ctx": 262144, "slots": 0}):
         with pytest.raises(ValueError):
             m.parse_agentic(bad)
@@ -129,6 +130,8 @@ def test_agentic_settings_and_config(tmp_path, monkeypatch):
     assert [x["gpus"] for x in c["replicas"]] == [[0], [1]] and c["replica_shared_arena"] and "CUDA_VISIBLE_DEVICES" not in c["env"]
     assert c["replicas"][0]["args"] == ["--batch", "3", "--conversation-cache-mib", "4096"] and c["replicas"][1]["args"] == ["--batch", "2", "--max-context", "131072"]
     assert "--expert-cache-device1" not in c["args"] and "--resident-experts" not in c["args"]
+    m.write_agentic_config(262144, 5, 65536)
+    assert json.loads((tmp_path / "agentic.json").read_text())["replicas"][1]["args"][-1] == "65536"
     assert m.context_bytes(409600, 5) == 5760 * (4 * 409600 + 3 * 131072) and m.context_bytes(524288, 2) == 5760 * 3 * 524288
     assert json.loads(base.read_text())["args"] == ["--kv", "int8", "--max-context", "262144"]  # the AEGIS config is never changed
 
@@ -240,6 +243,7 @@ def test_hub_other_servers_use_their_own_flags(tmp_path, monkeypatch):
 
 
 def test_hub_scan_add_model_and_layouts(tmp_path, monkeypatch):
+    import strata_meter as sm
     import hub, os, pytest
     for k, v in (("LIBRARY", "models.json"), ("SETTINGS", "settings.json"), ("LAYOUTS", "layouts.json"), ("PLACEMENT", "placement.json")):
         monkeypatch.setattr(hub, k, tmp_path / v)
@@ -271,6 +275,14 @@ def test_hub_scan_add_model_and_layouts(tmp_path, monkeypatch):
     g = {"cards": {}, "apps": {}}
     lay = hub.snapshot_layout(lib, g, "Mine", "test", {"mode": "agentic", "agentic": {"ctx": 524288, "slots": 2}})
     assert lay["id"] == "mine" and lay["strata"]["agentic"]["slots"] == 2 and lay["models"]["judge1"] is None
+    new = hub.edit_layout([lay], "mine", {"strata": {"mode": "agentic", "agentic": {"ctx": 262144, "slots": 5, "small_ctx": 65536}},
+                                          "models": {"strata": "4070", "judge1": "cpu"}, "ports": {"8182": None}}, lib, sm.parse_strata)[0]
+    assert new["strata"]["agentic"] == {"ctx": 262144, "slots": 5, "small_ctx": 65536}
+    assert new["models"] == {"strata": "4070", "judge1": "cpu"} and new["ports"] == {"8182": None} and new["name"] == "Mine"
+    for bad in ({"models": {"strata": "cpu"}}, {"models": {"nope": None}}, {"ports": {"1": None}}, {"strata": {"mode": "x"}},
+                {"strata": {"mode": "agentic", "agentic": {"ctx": 5, "slots": 1}}}, {"strata": {"mode": "agentic", "agentic": {}}}):
+        with pytest.raises(ValueError):
+            hub.edit_layout([lay], "mine", bad, lib, sm.parse_strata)
     with pytest.raises(ValueError):
         hub.snapshot_layout(lib, g, "", "", {"mode": "aegis", "agentic": {}})
     assert hub.parse_settings({"folders": ["/a", "/a", "/b"], "monitor_seconds": 1})["folders"] == ["/a", "/b"]

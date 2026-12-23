@@ -553,10 +553,10 @@ def layouts() -> list[dict]:
              "description": "Both judges plus Strata on the 4070 Ti: 16K context, 8 slots, for many browsers.",
              "strata": {"mode": "aegis"}, "models": {"strata": "4070", "judge1": dev("judge1", "3060"), "judge2": dev("judge2", "3060")}},
             {"id": "agentic-5", "name": "Agentic: five agents", "builtin": True,
-             "description": "No judges. Strata with 5 slots: 3 of 256K on the 4070 Ti, 2 of 128K on the 3060.",
+             "description": "No judges. Strata on both cards, for several agents at once.",
              "strata": {"mode": "agentic", "agentic": {"ctx": 262144, "slots": 5}}, "models": {"strata": "4070", "judge1": None, "judge2": None}},
             {"id": "agentic-1m", "name": "Agentic: big context", "builtin": True,
-             "description": "No judges. Strata 1M x 1 slot with the 3060 as helper.",
+             "description": "No judges. One very long chat; the 3060 helps the 4070 Ti.",
              "strata": {"mode": "agentic", "agentic": {"ctx": 1048576, "slots": 1}}, "models": {"strata": "4070", "judge1": None, "judge2": None}},
         ])
     return json.loads(LAYOUTS.read_text())
@@ -566,8 +566,9 @@ def save_layouts(items: list[dict]) -> None:
     _save(LAYOUTS, items)
 
 
-def edit_layout(items: list[dict], lid: str, body) -> list[dict]:
-    """Rename, re-describe or move a layout (move: -1 up, +1 down); ValueError with the reason otherwise."""
+def edit_layout(items: list[dict], lid: str, body, lib: dict, parse_strata) -> list[dict]:
+    """Change a layout: name, description, Strata's settings, where models run, port wiring, or its place (move: -1 up, +1 down).
+    A model or port the new list leaves out stays as it is when the layout is applied. ValueError with the reason otherwise."""
     import re
     i = next((n for n, x in enumerate(items) if x["id"] == lid), None)
     if i is None or not isinstance(body, dict):
@@ -579,6 +580,23 @@ def edit_layout(items: list[dict], lid: str, body) -> list[dict]:
         lay["name"] = str(body["name"]).strip()
     if "description" in body:
         lay["description"] = str(body["description"]).strip()[:200]
+    if "strata" in body:
+        lay["strata"] = parse_strata(body["strata"])
+    if "models" in body:
+        known = {m["id"]: m for m in lib["models"] if not m.get("locked") and m["run"] != "none"}
+        if not isinstance(body["models"], dict):
+            raise ValueError("models: a device or null for each model")
+        for mid, dev in body["models"].items():
+            if mid not in known:
+                raise ValueError(f"no model {mid} that can move")
+            if dev is not None and dev not in known[mid]["devices"]:
+                raise ValueError(f"{known[mid]['name']} runs on: {', '.join(known[mid]['devices'])}")
+        lay["models"] = body["models"]
+    if "ports" in body:
+        ports, ids = {str(x["port"]) for x in lib.get("ports", [])}, {m["id"] for m in lib["models"]}
+        if not isinstance(body["ports"], dict) or not all(p in ports and (m is None or m in ids) for p, m in body["ports"].items()):
+            raise ValueError("ports: a hub port with a library model or null")
+        lay["ports"] = body["ports"]
     items = [*items[:i], lay, *items[i + 1:]]
     if body.get("move") in (-1, 1) and 0 <= i + body["move"] < len(items):
         j = i + body["move"]

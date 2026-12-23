@@ -99,10 +99,10 @@
   .custom-label { margin: 6px 0 8px; }
   @media (max-width: 640px) { .presets { grid-template-columns: 1fr; } }
   .setting { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-  .setting label { min-width: 70px; color: var(--muted); font-size: 13px; }
+  .setting label { min-width: 110px; color: var(--muted); font-size: 13px; }
   .setting input[type=range] { flex: 1 1 260px; accent-color: var(--accent); }
   .setting output { min-width: 90px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: -6px 0 10px 82px; }
+  .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: -6px 102px 10px 122px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg button { border: 0; border-radius: 0; padding: 6px 14px; }
   .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
@@ -197,7 +197,12 @@
   .url { display: flex; gap: 6px; align-items: center; margin-top: 3px; } .url code { font-size: 12px; color: var(--muted); }
   .url button { padding: 1px 8px; min-height: 24px; font-size: 12px; }
   .order { display: inline-flex; gap: 2px; margin-left: auto; } .order button { padding: 2px 8px; min-height: 28px; }
-  .layout input { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .setting[hidden], .layout-edit[hidden] { display: none; }
+  .layout.editing { grid-column: 1 / -1; }
+  .layout-edit { display: flex; flex-flow: column nowrap; gap: 10px; } .layout-edit h3 { margin: 6px 0 0; font-size: 13px; }
+  @media (max-width: 640px) { .ticks { display: none; } .seg button { padding: 6px 11px; } }
+  .layout-edit .setting, .layout-edit .fit { margin: 0; } .layout-edit .ticks { margin-top: -6px; margin-bottom: 0; } .layout-edit .grid2 { margin: 0; }
+  .layout input:not([type=range]) { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   #b-rows tr.best td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   #b-rows .bar { display: block; height: 4px; border-radius: 2px; background: var(--accent); margin-top: 3px; opacity: .7; }
   #b-rows .cfgs { font-size: 12px; color: var(--muted); } #b-rows td.err { color: var(--danger); font-size: 13px; }
@@ -355,17 +360,11 @@
       <div class="presets" role="group" aria-label="Agentic presets">
         <button type="button" class="preset" data-ctx="1048576" data-pslots="1" aria-pressed="false"><strong>Big context</strong>
           <span class="sub">1M tokens, 1 slot, 3060 helper. ~24 GB RAM; prompts ~3,500 tok/s, answers ~100 tok/s.</span></button>
-        <button type="button" class="preset" data-ctx="262144" data-pslots="5" aria-pressed="false"><strong>Five agents</strong>
+        <button type="button" class="preset" data-ctx="262144" data-pslots="5" data-small="131072" aria-pressed="false"><strong>Five agents</strong>
           <span class="sub">5 slots: 3 of 256K on the 4070 Ti, 2 of 128K on the 3060. ~33 GB RAM; ~150 tok/s in total with five at once.</span></button>
       </div>
       <p class="sub custom-label">Or set your own:</p>
-      <div class="setting"><label for="ctx">Context</label>
-        <input type="range" id="ctx" min="0" max="6" step="1" value="6" aria-describedby="fit">
-        <output id="ctx-out" for="ctx"></output></div>
-      <div class="ticks" aria-hidden="true"><span>64K</span><span>128K</span><span>256K</span><span>400K</span><span>512K</span><span>768K</span><span>1M</span></div>
-      <div class="setting"><label id="slots-label">Slots</label>
-        <div class="seg" role="group" aria-labelledby="slots-label"><button type="button" data-slots="1">1</button><button type="button" data-slots="2">2</button><button type="button" data-slots="3">3</button><button type="button" data-slots="4">4</button><button type="button" data-slots="5">5</button><button type="button" data-slots="6">6</button></div>
-        <span class="sub">requests at the same time; each slot has the full context</span></div>
+      <div id="pick-controls"></div>
       <p class="fit" id="fit" aria-live="polite"></p>
       <button type="button" class="primary" id="apply-agentic">Start Agentic mode</button>
     </div>
@@ -637,8 +636,8 @@ async function refresh() {
   }
   $("engine-card").hidden = !s.control;
   showModes(s);
-  const sm = s.mode?.mode === "agentic" ? s.mode.agentic : { ctx: 16384, slots: 8 };
-  engineList = [{ name: `Strata · Qwen4-35B-A3B · ${kLabel(sm.ctx)} × ${sm.slots}`, port: s.strata_port, up: s.strata_up, starting: s.strata_starting, active: s.overview.find(m => m.key === "strata")?.active ?? 0 }, ...s.models];
+  const sm = s.mode?.mode === "agentic" ? agenticText(s.mode.agentic) : "8 × 16K";
+  engineList = [{ name: `Strata · Qwen4-35B-A3B · ${sm}`, port: s.strata_port, up: s.strata_up, starting: s.strata_starting, active: s.overview.find(m => m.key === "strata")?.active ?? 0 }, ...s.models];
   $("engine").replaceChildren(...engineList.map(m => {
     const state = m.up ? (m.active ? `busy · ${m.active}` : "running") : m.starting ? "starting…" : "stopped";
     return el("tr", {}, el("td", {}, m.name, el("div", { className: "sub" }, "127.0.0.1:" + m.port)),
@@ -738,7 +737,7 @@ $("prices").onsubmit = async e => {
 let engineList = [], modeState, pick;   // pick: the Agentic settings being chosen on the page
 const GB = 2 ** 30, kLabel = c => c >= 1048576 ? "1M" : (c / 1024) + "K";
 function showModes(s) {
-  modeState = s;
+  const first = !modeState; modeState = s; if (first) drawLayouts();
   $("modes").hidden = !s.modes;
   if (!s.modes) return;
   pick ??= { ...s.mode.agentic };
@@ -749,35 +748,64 @@ function showModes(s) {
   drawPick();
 }
 let showSettings = false;
-function drawPick() {
-  const s = modeState; if (!s || !pick) return;
-  $("ctx").value = s.contexts.indexOf(pick.ctx);
-  $("ctx-out").textContent = kLabel(pick.ctx) + " tokens";
-  for (const b of document.querySelectorAll("[data-slots]")) b.setAttribute("aria-pressed", +b.dataset.slots === pick.slots);
-  for (const b of document.querySelectorAll(".preset")) b.setAttribute("aria-pressed", +b.dataset.ctx === pick.ctx && +b.dataset.pslots === pick.slots);
+// Context and slot controls, shared by Strata's settings and the layout editor. get() returns the { ctx, slots, small_ctx } they change.
+let ctlId = 0;
+function strataControls(get, changed) {
+  const cs = modeState.contexts, sp = modeState.split;
+  const slider = (label, key) => {
+    const id = "ctl-" + ++ctlId, input = el("input", { type: "range", id, min: 0, max: cs.length - 1, step: 1 }), out = el("output");
+    out.setAttribute("for", id);
+    input.oninput = () => { get()[key] = cs[+input.value]; if (key === "small_ctx") get().ctx = Math.max(get().ctx, get().small_ctx); update(); changed(); };
+    return { row: el("div", { className: "setting" }, el("label", { htmlFor: id }, label), input, out),
+      show: v => { input.value = cs.indexOf(v); out.textContent = kLabel(v) + " tokens"; input.setAttribute("aria-valuetext", out.textContent); } };
+  };
+  const big = slider("4070 Ti context", "ctx"), small = slider("3060 context", "small_ctx"), note = el("span", { className: "sub" });
+  const seg = [1, 2, 3, 4, 5, 6].map(n => el("button", { type: "button", onclick: () => { get().slots = n; update(); changed(); } }, String(n)));
+  const slots = el("div", { className: "seg" }, ...seg); slots.setAttribute("role", "group"); slots.setAttribute("aria-label", "Slots");
+  const ticks = el("div", { className: "ticks" }, ...cs.map(c => el("span", {}, kLabel(c)))); ticks.setAttribute("aria-hidden", "true");
+  const update = () => {
+    const p = get(); p.small_ctx = Math.min(p.small_ctx ?? sp.ctx, p.ctx);
+    big.show(p.ctx); small.show(p.small_ctx); small.row.hidden = p.slots < sp.from;
+    seg.forEach((b, i) => b.setAttribute("aria-pressed", i + 1 === p.slots));
+    note.textContent = p.slots < sp.from ? "requests at the same time, all on the 4070 Ti; the 3060 helps it" : `requests at the same time: ${p.slots - sp.slots} on the 4070 Ti, ${sp.slots} on the 3060`;
+  };
+  update();
+  return { nodes: [big.row, ticks, el("div", { className: "setting" }, el("label", {}, "Slots"), slots, note), small.row], update };
+}
+const sameAgentic = (a, b) => { const sp = modeState.split, small = x => x.slots < sp.from ? 0 : Math.min(x.small_ctx ?? sp.ctx, x.ctx); return a.ctx === b.ctx && a.slots === b.slots && small(a) === small(b); };
+const agenticText = a => { const sp = modeState.split; return a.slots < sp.from ? `${a.slots} × ${kLabel(a.ctx)}` : `${a.slots - sp.slots} × ${kLabel(a.ctx)} + ${sp.slots} × ${kLabel(Math.min(a.small_ctx ?? sp.ctx, a.ctx))}`; };
+function showFit(node, pick) {
   // Besides its context, Strata keeps ~12 GB in RAM: experts neither card holds, up to 4 GB of idle chats, and its own working memory
   // (20 Dec 2026, 512K x 5). 4 GB stay for the desktop. With an engine per GPU all experts are in RAM too: ~27 GB.
-  // From s.split.from slots on, each GPU has an engine of its own: the 3060's slots are smaller, and both keep one spare context.
-  const sp = s.split, two = pick.slots >= sp.from && pick.ctx >= sp.ctx;
-  const need = (two ? pick.ctx * (pick.slots - sp.slots + 1) + sp.ctx * (sp.slots + 1) : pick.ctx * (pick.slots + 1)) * s.kv_bytes_per_token, rest = (two ? 27 : pick.slots === 1 ? 8 : 12) * GB;
+  // From s.split.from slots on, each GPU has an engine of its own, and both keep one spare context.
+  const s = modeState, sp = s.split, two = pick.slots >= sp.from;
+  const need = (two ? pick.ctx * (pick.slots - sp.slots + 1) + pick.small_ctx * (sp.slots + 1) : pick.ctx * (pick.slots + 1)) * s.kv_bytes_per_token, rest = (two ? 27 : pick.slots === 1 ? 8 : 12) * GB;
   const room = s.ram_total - s.ram_others - rest - 4 * GB, fits = need <= room;
-  $("fit").className = "fit " + (fits ? "good" : "bad");
-  $("fit").textContent = `Context memory ${(need / GB).toFixed(1)} GB (${two ? `${pick.slots - sp.slots} slots of ${kLabel(pick.ctx)} on the 4070 Ti and ${sp.slots} of ${kLabel(sp.ctx)} on the 3060, plus one spare each` : `${kLabel(pick.ctx)} × ${pick.slots} slot${pick.slots > 1 ? "s" : ""}, plus one Strata keeps for itself`}), ` +
+  node.className = "fit " + (fits ? "good" : "bad");
+  node.textContent = `Context memory ${(need / GB).toFixed(1)} GB (${agenticText(pick)}, plus one spare ${two ? "on each card" : "Strata keeps for itself"}), ` +
     `room for it ${(Math.max(0, room) / GB).toFixed(1)} GB of RAM. ` + (fits ? "Fits." : "Too big: pick a smaller context or fewer slots.") +
     (fits && pick.slots > 1 && pick.ctx > 524288 ? " Big prompts will read slowly at this size (1M × 2 measured ~1,600 tok/s against ~3,500–3,900 at 1M × 1 or 512K × 2)." : "");
-  const same = s.mode.mode === "agentic" && s.mode.agentic.ctx === pick.ctx && s.mode.agentic.slots === pick.slots;
+  return fits;
+}
+let pickCtl;
+function drawPick() {
+  const s = modeState; if (!s || !pick) return;
+  if (!pickCtl) { pickCtl = strataControls(() => pick, drawPick); $("pick-controls").append(...pickCtl.nodes); }
+  pickCtl.update();
+  for (const b of document.querySelectorAll(".preset")) b.setAttribute("aria-pressed", sameAgentic(pick, presetOf(b)));
+  showFit($("fit"), pick);
+  const same = s.mode.mode === "agentic" && sameAgentic(s.mode.agentic, pick);
   $("apply-agentic").textContent = s.mode.mode === "agentic" ? (same ? "Running with these settings" : "Restart Strata with these settings") : "Start Agentic mode";
   $("apply-agentic").dataset.same = same ? "1" : ""; $("apply-agentic").disabled = same || !!busy;
 }
-$("ctx").oninput = () => { pick.ctx = modeState.contexts[+$("ctx").value]; drawPick(); };
-for (const b of document.querySelectorAll("[data-slots]")) b.onclick = () => { pick.slots = +b.dataset.slots; drawPick(); };
-for (const b of document.querySelectorAll(".preset")) b.onclick = () => { pick = { ctx: +b.dataset.ctx, slots: +b.dataset.pslots }; drawPick(); };
+const presetOf = b => ({ ctx: +b.dataset.ctx, slots: +b.dataset.pslots, small_ctx: +b.dataset.small || undefined });
+for (const b of document.querySelectorAll(".preset")) b.onclick = () => { pick = presetOf(b); drawPick(); };
 $("mode-agentic").onclick = () => { showSettings = true; $("agentic-settings").hidden = false; drawPick(); };
 $("mode-aegis").onclick = () => switchMode({ mode: "aegis" },
   "Switch to AEGIS mode? Strata restarts at 16K context with 8 slots and the judges at 8×6K (about a minute). Requests in progress are cut off.");
 $("apply-agentic").onclick = () => {
   if ($("fit").classList.contains("bad") && !confirm("This setting looks too big for the free RAM; the PC may swap and slow down. Start anyway?")) return;
-  switchMode({ mode: "agentic", ...pick }, `Start Agentic mode with ${kLabel(pick.ctx)} context and ${pick.slots} slot(s)? The judges stop (AEGIS pauses) and Strata restarts (about a minute). Requests in progress are cut off.`);
+  switchMode({ mode: "agentic", ...pick }, `Start Agentic mode with ${agenticText(pick)} tokens? The judges stop (AEGIS pauses) and Strata restarts (about a minute). Requests in progress are cut off.`);
 };
 async function switchMode(body, question) {
   $("e-err").textContent = "";
@@ -1241,17 +1269,18 @@ async function loadLayouts() {
   drawLayouts();
 }
 function drawLayouts() {
+  if (!modeState) return;   // needs the first refresh; showModes draws again then
   const name = id => hub?.models.find(m => m.id === id)?.name || id;
   const devName = d => d === "4070" ? "4070 Ti" : d === "3060" ? "3060" : d === "cpu" ? "CPU" : d;
   $("layouts").replaceChildren(...layoutsList.map(l => {
     const run = Object.entries(l.models || {}).filter(([, d]) => d), st = l.strata || {};
-    const strata = st.mode === "agentic" ? `Strata ${kLabel(st.agentic.ctx)} × ${st.agentic.slots}, both GPUs` : st.mode === "aegis" ? "Strata 16K × 8" : "";
+    const strata = st.mode === "agentic" ? `Strata ${agenticText(st.agentic)}` : st.mode === "aegis" ? "Strata 8 × 16K" : "";
     const card = el("div", { className: "layout" + (isActive(l) ? " on" : "") }, el("strong", {}, l.name, isActive(l) ? el("span", { className: "tag" }, "active") : ""), el("span", { className: "sub" }, l.description || ""),
       el("div", { className: "chips" }, ...(strata ? [el("span", { className: "chip" }, strata)] : []),
         ...run.filter(([id]) => id !== "strata").map(([id, d]) => el("span", { className: "chip" }, `${name(id)} · ${devName(d)}`))),
       el("div", { className: "row-actions" },
         el("button", { type: "button", className: "primary", onclick: () => applyLayout(l), ariaLabel: "Apply layout " + l.name }, "Apply"),
-        el("button", { type: "button", onclick: () => editLayout(card, l), ariaLabel: "Rename layout " + l.name }, "Edit"),
+        el("button", { type: "button", onclick: () => editLayout(card, l), ariaLabel: "Edit layout " + l.name }, "Edit"),
         el("span", { className: "order" },
           el("button", { type: "button", ariaLabel: `Move ${l.name} earlier`, onclick: () => layoutEdit(l, { move: -1 }) }, "↑"),
           el("button", { type: "button", ariaLabel: `Move ${l.name} later`, onclick: () => layoutEdit(l, { move: 1 }) }, "↓")),
@@ -1267,13 +1296,42 @@ async function layoutEdit(l, change) {
   $("ly-err").textContent = ""; layoutsList = out.layouts; drawLayouts(); return true;
 }
 function editLayout(card, l) {
-  const name = el("input", { type: "text", value: l.name, maxLength: 40, ariaLabel: "Layout name" });
-  const desc = el("input", { type: "text", value: l.description || "", maxLength: 200, ariaLabel: "What it is for" });
-  const form = el("form", { className: "layout-edit" }, name, desc, el("div", { className: "row-actions" },
-    el("button", { type: "submit", className: "primary" }, "Save"), el("button", { type: "button", onclick: drawLayouts }, "Cancel")));
-  form.style.cssText = "display:flex;flex-direction:column;gap:6px";
-  form.onsubmit = e => { e.preventDefault(); layoutEdit(l, { name: name.value, description: desc.value }); };
-  card.replaceChildren(form); name.focus();
+  if (!hub) return;
+  const name = el("input", { type: "text", value: l.name, maxLength: 40, required: true }), desc = el("input", { type: "text", value: l.description || "", maxLength: 200 });
+  const pickFrom = (label, value, options) => { const s = el("select"); s.append(...options.map(([v, t]) => el("option", { value: v }, t))); s.value = value; return { s, row: el("label", {}, label, s) }; };
+  const KEEP = "keep", NONE = "none", read = v => v === NONE ? null : v;
+  // Strata
+  const draft = { ...(l.strata?.agentic || modeState.mode.agentic) };
+  const mode = pickFrom("Mode", l.strata?.mode || KEEP, [["agentic", "Agentic: context and slots below"], ["aegis", "AEGIS: 8 slots of 16K"], ...(l.strata ? [] : [[KEEP, "Leave as it is"]])]);
+  const fit = el("p", { className: "fit" }), ctl = strataControls(() => draft, () => showFit(fit, draft)), box = el("div", { className: "layout-edit" }, ...ctl.nodes, fit);
+  const showBox = () => { box.hidden = mode.s.value !== "agentic"; showFit(fit, draft); };
+  mode.s.onchange = showBox; showBox();
+  // Models and ports: "leave as it is" keeps them out of the layout
+  const models = hub.models.filter(m => !m.locked && m.run !== "none").map(m => ({ id: m.id, ...pickFrom(m.name, m.id in (l.models || {}) ? l.models[m.id] ?? NONE : KEEP,
+    [[KEEP, "Leave as it is"], [NONE, "Stopped"], ...m.devices.map(d => [d, "Run on " + hub.devices.find(x => x.id === d).name])]) }));
+  const ports = hub.ports.map(p => ({ id: String(p.port), ...pickFrom(`${p.port} · ${p.name}`, String(p.port) in (l.ports || {}) ? l.ports[p.port] ?? NONE : KEEP,
+    [[KEEP, "Leave as it is"], [NONE, "Nothing"], ...hub.models.filter(m => m.port || m.id === l.ports?.[p.port]).map(m => [m.id, m.name])]) }));
+  const chosen = rows => Object.fromEntries(rows.filter(r => r.s.value !== KEEP).map(r => [r.id, read(r.s.value)]));
+  const save = async apply => {
+    if (!form.reportValidity()) return;
+    const change = { name: name.value, description: desc.value, models: chosen(models), ports: chosen(ports) };
+    if (mode.s.value === "aegis") change.strata = { mode: "aegis" };
+    if (mode.s.value === "agentic") change.strata = { mode: "agentic", agentic: draft };
+    if (apply && change.strata?.agentic && fit.classList.contains("bad") && !confirm("Strata's setting looks too big for the free RAM; the PC may swap and slow down. Continue?")) return;
+    if (await layoutEdit(l, change)) { if (apply) await applyLayout(layoutsList.find(x => x.id === l.id)); }
+    else err.textContent = $("ly-err").textContent;
+  };
+  const err = el("p", { className: "error" }); err.setAttribute("role", "alert");
+  const form = el("form", { className: "layout-edit" },
+    el("div", { className: "grid2" }, el("label", {}, "Name", name), el("label", {}, "What it is for", desc)),
+    el("h3", {}, "Strata"), el("div", { className: "grid2" }, mode.row), box,
+    el("h3", {}, "Where each model runs"), el("div", { className: "grid2" }, ...models.map(m => m.row)),
+    el("h3", {}, "Which model each port serves"), el("div", { className: "grid2" }, ...ports.map(p => p.row)), err,
+    el("div", { className: "row-actions" }, el("button", { type: "submit", className: "primary" }, "Save"),
+      el("button", { type: "button", onclick: () => save(true) }, "Save and apply"), el("button", { type: "button", onclick: drawLayouts }, "Cancel"),
+      el("span", { className: "sub" }, "Save only changes the layout. Running models change when you apply it.")));
+  form.onsubmit = e => { e.preventDefault(); save(false); };
+  card.classList.add("editing"); card.replaceChildren(form); name.focus();
 }
 // A layout is active when every model it names is where it says (or stopped) and Strata runs in its mode
 function isActive(l) {
@@ -1283,7 +1341,7 @@ function isActive(l) {
   const st = l.strata, mode = lastState.mode;
   if (!st) return true;
   if (st.mode !== mode?.mode) return false;
-  return st.mode !== "agentic" || (st.agentic.ctx === mode.agentic.ctx && st.agentic.slots === mode.agentic.slots);
+  return st.mode !== "agentic" || sameAgentic(st.agentic, mode.agentic);
 }
 async function applyLayout(l) {
   if (!confirm(`Apply ${l.name}? Models that move or stop restart, and requests they are answering are cut off.`)) return;
