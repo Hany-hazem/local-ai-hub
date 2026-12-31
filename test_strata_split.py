@@ -49,6 +49,13 @@ big.up = False
 assert r.route(chat) == 1                                # and the chat moves when its card is down
 big.up = True
 
+r.load_tokens = 30_000                                    # the hub's setting: a busy big card sends what is quick to read to the small one
+fresh = lambda n, at: list(range(at, at + n))
+r.inflight[:] = [0, 0]
+assert r.route(fresh(6_000, 3_000_000)) == 0             # both free: the fast card
+assert r.route(fresh(6_000, 4_000_000)) == 1             # the fast card is busy
+r.inflight[:] = [1, 0]
+assert r.route(fresh(20_000, 5_000_000)) == 0            # too slow to read on the small card
 r.inflight[:] = [0, 0]
 small.up = False
 assert r.route(short) == 0 and r.max_context == 512_000

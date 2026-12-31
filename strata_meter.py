@@ -411,6 +411,9 @@ def write_agentic_config(ctx: int, slots: int = 1, small_ctx: int = SMALL_CTX) -
     if split:
         c["env"] = {**(c.get("env") or {}), "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
         c["gpu"], c["replica_shared_arena"] = [0, 1], True
+        # What one running request on a card counts for, in tokens to read. Strata's 3000 kept nearly everything on the 4070; two requests
+        # there write at half speed each. Replaying two days of requests, 30000 sent 3x as many to the 3060 and shortened waits.
+        c["replica_load_tokens"] = 30000
         c["replicas"] = [{"gpus": [0], "args": ["--batch", str(slots - SMALL_SLOTS), "--conversation-cache-mib", "4096"]},  # 2048 held one long chat: ~119 GB/h of SSD writes
                          {"gpus": [1], "args": ["--batch", str(SMALL_SLOTS), "--max-context", str(small_ctx)]}]
     else:

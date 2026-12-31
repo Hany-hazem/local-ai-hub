@@ -10,6 +10,7 @@ import types
 
 STICKY = 32768  # a card that holds this many more tokens of the chat than the others keeps it, even with no slot free: waiting beats re-reading
 ANSWER_ROOM = 16384  # shortcut: tokens kept free for an answer when choosing a card; a longer answer on the small card stops at its limit
+READ_SPEED = (3700, 950)  # shortcut: tokens/s this PC's RTX 4070 Ti SUPER and RTX 3060 read, used until each has read a prompt since the start
 
 
 class Masked:
@@ -31,7 +32,8 @@ def install(R, slack: int) -> None:
         home = held.index(max(held))
         if held[home] - max(h for k, h in enumerate(held) if k != home) >= STICKY:
             fit = [e if k == home else Masked() for k, e in enumerate(fit)]
-        view = types.SimpleNamespace(**{**self.__dict__, "engines": fit, "heal": lambda: None})  # lists and lock are shared
+        view = types.SimpleNamespace(**{**self.__dict__, "engines": fit, "heal": lambda: None,  # lists and lock are shared
+                                        "prefill_ewma": [v or s for v, s in zip(self.prefill_ewma, READ_SPEED)]})
         k = plain_route(view, ids)
         if any(not e.alive() for e in self.engines):
             self.heal()
