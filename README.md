@@ -13,6 +13,7 @@ Built for one PC: an RTX 4070 Ti SUPER (16 GB), an RTX 3060 (12 GB) and 64 GB of
 - **Layouts:** saved setups (which models run where, plus Strata's context and slots) that you switch with one click.
 - **Keys and usage:** one API key per agent, with token counts and what the same tokens would cost in the cloud.
 - **Agent catalog:** agents read `/v1/hub.md` to learn which models and ports exist and how to call them.
+- **Live engine:** Strata's own terminal monitor (slots, reading and writing speed, queue) and a shell, inside the dashboard. This PC only.
 - **Monitor:** live GPU, CPU and RAM use, and every model process.
 - **Speed:** peak and average writing and reading speed of real Strata requests, by context size and by how many ran at once.
 - **Benchmark:** tries different settings on a temporary copy of a model and saves the best.
@@ -132,6 +133,8 @@ What we learned about memory with 512K × 5 (measured December 2026, engine 0.1.
 | `strata_meter.py` | The server: proxy, keys, token counts, dashboard API, Strata modes |
 | `hub.py` | Model library, devices, ports, layouts, monitor and crash watch |
 | `bench.py` | Benchmarks |
+| `term.py`, `term.bashrc` | The Live engine tab's terminals |
+| `vendor/` | [xterm.js](https://xtermjs.org) 5.5.0 (MIT), the terminal in the page |
 | `meter.html` | The dashboard: one file, no build step |
 | `meter-window/` | Small Rust window for the dashboard |
 | `strata-meter.service` | Example systemd user service |

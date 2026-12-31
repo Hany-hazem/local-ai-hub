@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["httpx>=0.27", "starlette>=0.40", "uvicorn>=0.32", "psutil>=5.9"]
+# dependencies = ["httpx>=0.27", "starlette>=0.40", "uvicorn>=0.32", "psutil>=5.9", "websockets>=13"]
 # ///
 """Local AI Hub (was the Strata meter): API keys and token counts, hub ports, models per device, layouts and a live monitor.
 
@@ -33,6 +33,7 @@ import uvicorn
 
 import bench
 import hub
+import term
 
 
 class QuietServer(uvicorn.Server):
@@ -41,8 +42,8 @@ class QuietServer(uvicorn.Server):
         return contextlib.nullcontext()
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
-from starlette.routing import Route
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.routing import Route, WebSocketRoute
 
 STATE = Path(os.environ.get("STRATA_METER_DIR", Path.home() / ".local/state/strata-meter"))
 KEYS, USAGE, MODELS = STATE / "keys.json", STATE / "usage.json", STATE / "models.json"
@@ -100,6 +101,22 @@ def local_admin(request) -> bool:
     return (request.client is not None and request.client.host in ("127.0.0.1", "::1")
             and host in ("127.0.0.1", "localhost", "[::1]")
             and (origin is None or origin.split("://", 1)[-1] == request.headers.get("host")))
+
+
+def client_env() -> dict:
+    """This process's environment for programs it starts. In the login session STRATA_API_KEY is a client's key for this hub;
+    Strata would read it as "require this key" and refuse the hub."""
+    return {k: v for k, v in os.environ.items() if k != "STRATA_API_KEY"}
+
+
+async def terminal(ws) -> None:
+    """The Engine tab's terminals. They run commands as this user, so only the dashboard's own page on this PC may open one:
+    unlike the rest of the dashboard, a caller that sends no Origin is refused too."""
+    strata_dir = hub.settings()["strata_dir"]
+    cmd = term.command(ws.path_params["kind"], strata_dir, UPSTREAM)
+    if cmd is None or not ws.headers.get("origin") or not local_admin(ws):
+        return await ws.close(1008)
+    await term.serve(ws, cmd, strata_dir, {**client_env(), "TERM": "xterm-256color", "COLORTERM": "truecolor", "HUB_STRATA_DIR": strata_dir, "STRATA_URL": UPSTREAM})
 
 
 def load_prices() -> dict:
@@ -649,10 +666,8 @@ class Meter:
             cwd = hub.settings()["strata_dir"]
         elif port != 8184 or not cmd[0]:
             return
-        # In the login session STRATA_API_KEY is a client's key for this hub; Strata would read it as "require this key" and refuse the hub.
-        env = {k: v for k, v in os.environ.items() if k != "STRATA_API_KEY"}
         with (STATE / f"start-{port}.log").open("w") as f:
-            self.starting[port] = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+            self.starting[port] = subprocess.Popen(cmd, cwd=cwd, env=client_env(), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
                                                    start_new_session=True)
 
     def apply_layout(self, lay: dict) -> list[dict]:
@@ -790,6 +805,8 @@ class Meter:
         path, self.keys = request.url.path, load_keys()
         if path == "/meter":
             return HTMLResponse(PAGE.read_text(), headers={"Cache-Control": "no-store"})
+        if path in ("/meter/vendor/xterm.js", "/meter/vendor/xterm.css", "/meter/vendor/addon-fit.js"):
+            return FileResponse(PAGE.with_name("vendor") / path.rsplit("/", 1)[1])
         if path == "/meter/api/state" and request.method == "GET":
             try:
                 up = (await self.http.get("/health", timeout=2)).status_code == 200
@@ -1123,7 +1140,7 @@ class Meter:
     async def handle(self, request, port: int = MAIN_PORT):
         path = request.url.path
         name = None
-        if port == MAIN_PORT and (path == "/meter" or path.startswith("/meter/api/")):
+        if port == MAIN_PORT and (path == "/meter" or path.startswith(("/meter/api/", "/meter/vendor/"))):
             return await self.admin(request)
         lib = hub.library()  # shortcut: read per request (a small file); cache by mtime if it ever shows in profiles
         sock = next((x for x in lib.get("ports", []) if x["port"] == port), {"key": True})
@@ -1234,10 +1251,11 @@ def main() -> None:
         for server, _, _ in meter.servers.values():
             server.should_exit = True
 
-    app = Starlette(routes=[Route("/{p:path}", meter.handle, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"])],
+    app = Starlette(routes=[WebSocketRoute("/meter/api/term/{kind}", terminal),
+                            Route("/{p:path}", meter.handle, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"])],
                     lifespan=lifespan)
     uvicorn.run(app, host=os.environ.get("STRATA_METER_HOST", "0.0.0.0"), port=MAIN_PORT,
-                log_level="warning", access_log=False)
+                log_level="warning", access_log=False, timeout_graceful_shutdown=5)  # without a limit an open Monitor tab kept the old hub, and its ports, alive
 
 
 if __name__ == "__main__":

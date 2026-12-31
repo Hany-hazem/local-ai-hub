@@ -373,3 +373,32 @@ def test_speeds(tmp_path, monkeypatch):
     assert p["total"]["read"]["count"] == 1 and p["total"]["read"]["peak"]["tok_s"] == 2000
     assert [x["write"]["count"] for x in p["by_context"]] == [0, 1, 0, 1, 0] and [x["write"]["count"] for x in p["by_open"]] == [1, 0, 0, 0, 1]
     assert m.performance(9e12)["total"]["write"] == {"count": 0, "avg": None, "peak": None} and "perf" not in m.recent()[0]
+
+
+def test_terminal_runs_and_only_for_this_page(tmp_path, monkeypatch):
+    import pytest, term
+    from starlette.applications import Starlette
+    from starlette.routing import WebSocketRoute
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    monkeypatch.setattr(m.hub, "settings", lambda: {"strata_dir": str(tmp_path)})
+    monkeypatch.setattr(term, "command", lambda kind, *a: ["sh", "-c", "stty size; read x; echo got-$x-$STRATA_API_KEY."] if kind == "shell" else None)
+    monkeypatch.setenv("STRATA_API_KEY", "secret")
+    app = Starlette(routes=[WebSocketRoute("/meter/api/term/{kind}", m.terminal)])
+    here = TestClient(app, base_url="http://127.0.0.1:8181", client=("127.0.0.1", 5))
+    good = {"origin": "http://127.0.0.1:8181", "host": "127.0.0.1:8181"}
+    out = b""
+    with here.websocket_connect("/meter/api/term/shell?cols=91&rows=33", headers=good) as ws:
+        while b"33 91" not in out:
+            out += ws.receive_bytes()
+        ws.send_bytes(b"hi\r")
+        with pytest.raises(WebSocketDisconnect) as end:
+            while True:
+                out += ws.receive_bytes()
+    assert b"got-hi-." in out and end.value.code == 1000 and not term.running
+    lan = TestClient(app, base_url="http://127.0.0.1:8181", client=("192.168.1.9", 5))
+    for client, path, headers in ((here, "shell", {"host": "127.0.0.1:8181"}), (here, "shell", {**good, "origin": "https://evil.example"}),
+                                  (here, "shell", {"origin": "http://evil.example:8181", "host": "evil.example:8181"}), (lan, "shell", good), (here, "nope", good)):
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/meter/api/term/" + path, headers=headers) as ws:
+                ws.receive_bytes()

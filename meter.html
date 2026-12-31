@@ -208,6 +208,8 @@
   #b-rows .cfgs { font-size: 12px; color: var(--muted); } #b-rows td.err { color: var(--danger); font-size: 13px; }
   #b-sweep[hidden], #b-device-l[hidden], #b-pause-l[hidden] { display: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .xt { height: max(420px, calc(100vh - 320px)); background: #121212; border-radius: 8px; overflow: hidden; margin-top: 10px; } .xt .xterm { padding: 8px; } .xt[hidden] { display: none; }
+  .wide main { max-width: 1500px; }
   @media (max-width: 760px) { .tiles { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 640px) { .tiles { grid-template-columns: 1fr; } .hide-sm { display: none; } }
 </style>
@@ -226,6 +228,7 @@
     <button type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false" tabindex="-1">Models</button>
     <button type="button" role="tab" id="tab-ports" aria-controls="panel-ports" aria-selected="false" tabindex="-1">Ports</button>
     <button type="button" role="tab" id="tab-layouts" aria-controls="panel-layouts" aria-selected="false" tabindex="-1">Layouts</button>
+    <button type="button" role="tab" id="tab-engine" aria-controls="panel-engine" aria-selected="false" tabindex="-1">Live engine</button>
     <button type="button" role="tab" id="tab-monitor" aria-controls="panel-monitor" aria-selected="false" tabindex="-1">Monitor</button>
     <button type="button" role="tab" id="tab-bench" aria-controls="panel-bench" aria-selected="false" tabindex="-1">Benchmark</button>
     <button type="button" role="tab" id="tab-speed" aria-controls="panel-speed" aria-selected="false" tabindex="-1">Speed</button>
@@ -373,6 +376,18 @@
     <p class="busy" id="e-busy" role="status"></p>
     <p class="error" id="e-err" role="alert"></p>
     <div class="legend"><span>Start runs that port's model (on the device picked above); Stop ends the server. Strata takes about a minute to load.</span></div>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-engine" aria-labelledby="tab-engine" tabindex="0" hidden>
+  <section class="card">
+    <div class="mon-head"><h2>Live engine</h2>
+      <div class="seg" role="group" aria-label="Terminal"><button type="button" data-term="monitor" aria-pressed="true">Strata monitor</button><button type="button" data-term="shell" aria-pressed="false">Shell</button></div>
+      <span id="term-state" class="pill" role="status"></span>
+      <button type="button" id="term-restart">Restart</button></div>
+    <p class="sub" id="term-hint"></p>
+    <div id="term-monitor" class="xt"></div>
+    <div id="term-shell" class="xt" hidden></div>
+    <p class="error" id="term-err" role="alert"></p>
   </section>
   </div>
   <div class="panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor" tabindex="0" hidden>
@@ -1018,7 +1033,7 @@ function showTab(name, focus = false) {
     if (on && focus) t.focus();
   }
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-  monitor(name === "monitor");
+  monitor(name === "monitor"); engineTab(name === "engine");
   if (name === "settings") loadSettings();
   if (name === "layouts") loadLayouts();
   if (name === "bench") loadBench();
@@ -1363,6 +1378,74 @@ $("save-layout").onsubmit = async e => {
   if (!r.ok) { $("ly-err").textContent = out.error; return; }
   $("ly-name").value = $("ly-desc").value = ""; layoutsList = out.layouts; drawLayouts();
 };
+
+// ---- Live engine: Strata's own monitor and a shell, each on a terminal in the hub ----
+const TERM_HINT = {
+  monitor: "Strata's own monitor. Click it, then use its keys: 1–7 for its pages, Tab for the next pane, ↑↓ and Enter for details. It stops while you are not looking at it.",
+  shell: "A shell on this PC in Strata's folder. strata --help lists Strata's commands. It keeps running when you switch tabs and ends when you close or reload the page." };
+const terms = {};   // kind -> { term, fit, ws }
+let termKind = "monitor", engineOn = false, xtermLoad;
+const loadXterm = () => xtermLoad ??= (async () => {
+  document.head.append(el("link", { rel: "stylesheet", href: "/meter/vendor/xterm.css" }));
+  for (const f of ["xterm.js", "addon-fit.js"]) await new Promise((ok, bad) => document.head.append(el("script", { src: "/meter/vendor/" + f, onload: ok, onerror: () => bad(new Error("could not load " + f)) })));
+})().catch(e => { xtermLoad = null; throw e; });
+function termState(kind) {
+  if (kind !== termKind) return;
+  const t = terms[kind], open = t?.ws?.readyState === 1;
+  $("term-state").className = "pill" + (open ? " up" : t?.ended ? " down" : ""); $("term-state").textContent = open ? "connected" : t?.ended || "connecting…";
+}
+function termConnect(kind) {
+  const t = terms[kind];
+  t.ws?.close(); t.term.reset(); t.ended = ""; termFit(kind);
+  const ws = t.ws = new WebSocket(`ws://${location.host}/meter/api/term/${kind}?cols=${t.term.cols}&rows=${t.term.rows}`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => termState(kind);
+  ws.onmessage = e => { if (t.ws === ws) t.term.write(new Uint8Array(e.data)); };
+  ws.onclose = e => { if (t.ws !== ws) return; t.ws = null; t.ended = e.reason || "connection lost"; t.term.write("\x1b[?1049l\x1b[0m\r\nEnded. Press Enter to start it again.\r\n"); termState(kind); };
+  termState(kind);
+}
+// Strata's monitor shows its full Serving page from 128 x 36 characters: smaller text gets it there in a small window
+function termFit(kind) {
+  const { term, fit } = terms[kind], full = kind === "monitor" ? s => s.cols >= 128 && s.rows >= 36 : () => true;
+  let size = 14;
+  for (; size > 11; size--) { term.options.fontSize = size; if (full(fit.proposeDimensions() || { cols: 999, rows: 999 })) break; }
+  term.options.fontSize = size; fit.fit();
+}
+async function engineTab(on) {
+  engineOn = on;
+  document.documentElement.classList.toggle("wide", on);
+  const mon = terms.monitor;
+  if (mon?.ws && (!on || document.hidden || termKind !== "monitor")) { const ws = mon.ws; mon.ws = null; ws.close(); }   // drawing it unseen costs CPU; the shell stays
+  if (!on || document.hidden) return;
+  for (const k of ["monitor", "shell"]) $("term-" + k).hidden = k !== termKind;
+  for (const b of document.querySelectorAll("[data-term]")) b.setAttribute("aria-pressed", b.dataset.term === termKind);
+  $("term-hint").textContent = TERM_HINT[termKind] + " Copy: Ctrl+Shift+C, paste: Ctrl+Shift+V, leave the terminal with the keyboard: Ctrl+F6.";
+  try { await loadXterm(); $("term-err").textContent = ""; } catch (e) { $("term-err").textContent = "The terminal " + e.message + "."; return; }
+  if (!engineOn) return;
+  const kind = termKind;
+  let t = terms[kind];
+  if (!t) {
+    const term = new Terminal({ fontFamily: '"Ubuntu Mono", ui-monospace, Menlo, monospace', fontSize: 14, theme: { background: "#121212" }, cursorBlink: true, scrollback: 5000 }), fit = new FitAddon.FitAddon();
+    t = terms[kind] = { term, fit };
+    term.loadAddon(fit); term.open($("term-" + kind));
+    const send = d => { if (t.ws?.readyState === 1) t.ws.send(d); };
+    term.onData(d => t.ws ? send(new TextEncoder().encode(d)) : d === "\r" && termConnect(kind));
+    term.onBinary(d => send(Uint8Array.from(d, c => c.charCodeAt(0))));
+    term.onResize(s => send(JSON.stringify(s)));
+    term.attachCustomKeyEventHandler(e => {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyC") { if (e.type === "keydown") { e.preventDefault(); navigator.clipboard.writeText(term.getSelection()); } return false; }
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyV") return false;   // the browser's own paste
+      if (e.ctrlKey && e.key === "F6") { if (e.type === "keydown") { e.preventDefault(); $("term-restart").focus(); } return false; }
+      return true;
+    });
+    new ResizeObserver(() => { if (!$("term-" + kind).hidden && $("term-" + kind).offsetWidth) termFit(kind); }).observe($("term-" + kind));
+  }
+  if (!t.ws && !(kind === "shell" && t.ended)) termConnect(kind);
+  termState(kind);
+}
+for (const b of document.querySelectorAll("[data-term]")) b.onclick = async () => { termKind = b.dataset.term; await engineTab(true); terms[termKind]?.term.focus(); };
+$("term-restart").onclick = () => { if (termKind === "shell" && terms.shell?.ws && !confirm("Restart the shell? What it is running ends.")) return; if (terms[termKind]) { termConnect(termKind); terms[termKind].term.focus(); } };
+document.addEventListener("visibilitychange", () => { if ($("tab-engine").getAttribute("aria-selected") === "true") engineTab(true); });
 
 // ---- Live monitor (streams only while its tab is open and the page is visible) ----
 let es = null, paused = false, monOn = false;
